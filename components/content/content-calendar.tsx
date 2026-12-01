@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { STAGE_DOT } from "@/components/content/content-view";
+import { OnPicPeek, STAGE_DOT } from "@/components/content/content-view";
 import {
   IconCheck,
   IconChevronLeft,
@@ -197,6 +197,8 @@ function DayCell({
   const addRef = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState("");
+  // The piece under the pointer in the picker, previewed on this day before it is picked.
+  const [hovered, setHovered] = useState<string | null>(null);
 
   const date = fromISODate(iso);
   const sunday = date.getDay() === 0;
@@ -206,6 +208,9 @@ function DayCell({
     const text = `${contentLabel(e)} ${e.type}`.toLowerCase();
     return words.every((w) => text.includes(w));
   });
+  const preview = picking
+    ? pieces.find((e) => e.id === hovered && e.deliveryDate !== iso)
+    : undefined;
 
   return (
     <div
@@ -263,10 +268,23 @@ function DayCell({
         />
       ))}
 
+      {preview ? (
+        <div
+          aria-hidden
+          className="flex w-full min-w-0 items-center gap-1.5 rounded-md border border-dashed border-brand/60 bg-brand/5 px-1.5 py-1 text-[11px] text-ink-muted"
+        >
+          <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", STAGE_DOT[preview.stage ?? "none"])} />
+          <span className="truncate">{contentLabel(preview)}</span>
+        </div>
+      ) : null}
+
       <Popover
         anchorRef={addRef}
         open={picking}
-        onClose={() => setPicking(false)}
+        onClose={() => {
+          setPicking(false);
+          setHovered(null);
+        }}
         className="w-80 rounded-xl p-2"
         maxHeight={380}
       >
@@ -287,36 +305,41 @@ function DayCell({
             const here = e.deliveryDate === iso;
             const allowed = canSetContentDelivery(user, e, project);
             return (
-              <button
-                key={e.id}
-                type="button"
-                disabled={!allowed}
-                title={allowed ? undefined : "Only its writer and the people planning the work can move it"}
-                // Picking a piece already on this day takes it off again.
-                onClick={() => setContentDeliveryDate(e.id, here ? null : iso)}
-                className={cx(
-                  "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors",
-                  allowed ? "hover:bg-surface-3" : "cursor-not-allowed opacity-50",
-                  here && "bg-brand/10",
-                )}
-              >
-                <span
+              <OnPicPeek key={e.id} entry={e} className="flex flex-col">
+                <button
+                  type="button"
+                  disabled={!allowed}
+                  title={allowed ? undefined : "Only its writer and the people planning the work can move it"}
+                  // Picking a piece already on this day takes it off again.
+                  onClick={() => setContentDeliveryDate(e.id, here ? null : iso)}
+                  onMouseEnter={() => setHovered(allowed ? e.id : null)}
+                  onMouseLeave={() => setHovered(null)}
+                  onFocus={() => setHovered(allowed ? e.id : null)}
+                  onBlur={() => setHovered(null)}
                   className={cx(
-                    "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                    here ? "border-brand bg-brand text-on-brand" : "border-line",
+                    "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors",
+                    allowed ? "hover:bg-surface-3" : "cursor-not-allowed opacity-50",
+                    here && "bg-brand/10",
                   )}
                 >
-                  {here ? <IconCheck size={11} /> : null}
-                </span>
-                <span className={cx("h-2 w-2 shrink-0 rounded-full", STAGE_DOT[e.stage ?? "none"])} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-ink">{contentLabel(e)}</span>
-                  <span className="block truncate text-[10px] text-ink-faint">
-                    {e.type}
-                    {e.deliveryDate && !here ? ` · now on ${formatDate(e.deliveryDate)}` : ""}
+                  <span
+                    className={cx(
+                      "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                      here ? "border-brand bg-brand text-on-brand" : "border-line",
+                    )}
+                  >
+                    {here ? <IconCheck size={11} /> : null}
                   </span>
-                </span>
-              </button>
+                  <span className={cx("h-2 w-2 shrink-0 rounded-full", STAGE_DOT[e.stage ?? "none"])} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-ink">{contentLabel(e)}</span>
+                    <span className="block truncate text-[10px] text-ink-faint">
+                      {e.type}
+                      {e.deliveryDate && !here ? ` · now on ${formatDate(e.deliveryDate)}` : ""}
+                    </span>
+                  </span>
+                </button>
+              </OnPicPeek>
             );
           })}
           {options.length === 0 ? (

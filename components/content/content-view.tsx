@@ -738,8 +738,18 @@ const PEEK_DELAY_MS = 300;
  * on-pic beside it, so a list can be skimmed without opening each piece. After
  * a short delay, so running the pointer down the list does not flash a box per
  * row; the box ignores the pointer, so it never covers a click on the row.
+ * The content calendar's piece picker uses it too.
  */
-function OnPicPeek({ entry, children }: { entry: ContentEntry; children: React.ReactNode }) {
+export function OnPicPeek({
+  entry,
+  children,
+  className = "flex min-w-0 items-start gap-2.5 self-stretch",
+}: {
+  entry: ContentEntry;
+  children: React.ReactNode;
+  /** The wrapper's layout; the default suits a Content Bank row. */
+  className?: string;
+}) {
   const anchorRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [open, setOpen] = useState(false);
@@ -754,7 +764,7 @@ function OnPicPeek({ entry, children }: { entry: ContentEntry; children: React.R
   return (
     <div
       ref={anchorRef}
-      className="flex min-w-0 items-start gap-2.5 self-stretch"
+      className={className}
       onMouseEnter={() => {
         if (empty) return;
         cancel();
