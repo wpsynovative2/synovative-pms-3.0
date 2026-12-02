@@ -70,6 +70,7 @@ const FIELDS: Record<ChangeEntityType, FieldMap> = {
     color: ["Colour", "text"],
     client_name: ["Client name", "text"],
     deadline: ["Deadline", "date"],
+    cancel_reason: ["Reason for cancelling", "text"],
     leader_id: ["Project leader", "user"],
     obc_id: ["OBC", "obc"],
     title_month: ["Repeats named for", "text"],

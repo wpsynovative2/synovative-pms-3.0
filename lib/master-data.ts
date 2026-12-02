@@ -147,7 +147,6 @@ export const SERVICES = [
 
 /** PRD §5.3 */
 export const PROJECT_STATUSES: ProjectStatus[] = [
-  "Planning",
   "Active",
   "On Hold",
   "Completed",
@@ -252,7 +251,6 @@ export const PRIORITY_STYLE: Record<Priority, string> = {
 };
 
 export const PROJECT_STATUS_STYLE: Record<ProjectStatus, string> = {
-  Planning: "bg-st-notstarted/15 text-st-notstarted border-st-notstarted/30",
   Active: "bg-st-approved/15 text-st-approved border-st-approved/30",
   "On Hold": "bg-st-submitted/15 text-st-submitted border-st-submitted/30",
   Completed: "bg-st-inprogress/15 text-st-inprogress border-st-inprogress/30",

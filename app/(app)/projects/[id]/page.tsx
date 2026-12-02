@@ -347,6 +347,12 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
               {/* A project selling a 3D walkthrough has its own Drive folder (0015). */}
               <ProjectDriveControls project={project} />
             </div>
+            {project.status === "Cancelled" && project.cancelReason ? (
+              <p className="mt-2.5 text-[12px] break-words whitespace-pre-line text-ink-muted">
+                <span className="font-medium text-ink">Reason for cancelling:</span>{" "}
+                {project.cancelReason}
+              </p>
+            ) : null}
             {project.series ? (
               <p className="mt-2.5 text-[12px] text-ink-muted">
                 Repeat #{project.series.index} of{" "}

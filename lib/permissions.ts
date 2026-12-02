@@ -42,11 +42,13 @@ export const isWebsiteDev = (u: User) => u.departments.includes(WEBSITE_DEV_DEPA
 
 /*
  * Invoices from Zoho Books (0009). Read only — Books is the system of record.
- * Accounts & Finance and Super Admins fetch, sync, refetch, tie them to a
- * project and delete them; Admins and Business Development read them.
- * Mirrors can_view_invoices / can_manage_invoices.
+ * Accounts & Finance and Super Admins fetch, sync, refetch and delete them, and
+ * with Admins tie them to the work they bill for (0024); Business Development
+ * reads them.
+ * Mirrors can_view_invoices / can_manage_invoices / can_link_invoices.
  */
 export const canManageInvoices = (u: User) => isSuperAdmin(u) || isFinance(u);
+export const canLinkInvoices = (u: User) => canManageInvoices(u) || u.role === "admin";
 export const canViewInvoices = (u: User) =>
   canManageInvoices(u) || u.role === "admin" || isBusinessExec(u);
 

@@ -178,7 +178,10 @@ Duplicates in the original list ("AI Video Production & Digital Presenter Creati
 
 ### 5.3 Status & Priority Values
 
-**Project status:** Planning · Active · On Hold · Completed · Cancelled · Archived
+**Project status:** Active · On Hold · Completed · Cancelled · Archived
+
+- An Active project becomes Completed once every task in it is approved, and goes back to Active when a task is added or reopened. On Hold, Cancelled and Archived are only ever set by hand.
+- Moving a project to Cancelled asks for a reason.
 
 **Priority (projects & tasks):** Low · Medium · High · Critical
 
@@ -248,7 +251,7 @@ Created by Super Admin, Admin or Manager. Can start blank or from a project temp
 | Start date              | Date                | Yes      |                                       |
 | Deadline                | Date                | Yes      | Must be on or after start date        |
 | Description             | Rich text           | No       |                                       |
-| Status                  | Dropdown (§5.3)     | Yes      | Default: Planning                     |
+| Status                  | Dropdown (§5.3)     | Yes      | Default: Active                       |
 | Priority                | Dropdown (§5.3)     | Yes      |                                       |
 | Project Leader          | Single select       | Yes      | Any user, Super Admin to Team Member  |
 | Team Members            | Multi-select        | No       |                                       |

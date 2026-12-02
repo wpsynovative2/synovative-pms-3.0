@@ -185,7 +185,7 @@ helper on the client and an `is_*()` SQL function on the server:
 | Content Writers / Copywriters / Brand Strategists | write Content Bank | `isContentWriter` | `is_content_writer()` |
 | Social Media Marketing | write Content Bank | `isSocialMediaMarketer` | `is_smm()` |
 | 3D Artists | the 3D module ([Archi-3d.md](Archi-3d.md)) | `isThreeDArtist` | `is_3d_artist()` |
-| Accounts & Finance | fetch Zoho Books invoices, tie them to projects (with Super Admin) | `canManageInvoices` | `can_manage_invoices()` |
+| Accounts & Finance | fetch Zoho Books invoices (with Super Admin); tie them to projects (with Super Admin and Admin) | `canManageInvoices` / `canLinkInvoices` | `can_manage_invoices()` / `can_link_invoices()` |
 
 The last two are combined into `canWriteContent()` / `can_write_content()`.
 No role overrides a department right — a Super Admin who is not in Accounts &
@@ -297,6 +297,19 @@ the task stays In Progress.
 reassigns**: status resets to `Not Started`, the due date may move, and every
 earlier submission, review and time log is kept. `Waiting for Client Response`
 parks the task until the reviewer settles it.
+
+**Project completion (`0022`).** `follow_task_completion()` on `tasks` moves an
+Active project to Completed once every task in it is approved (the last open one
+approved, deleted or moved away), and a Completed one back to Active when an
+open task comes into it (added, moved in, taken off Approved). Only those events
+move it, so a status picked by hand stays until the next. On Hold, Cancelled,
+Archived, blueprints and projects with no tasks are left alone. Because the
+status can move while a form is open, `ProjectFormModal` sends it only when it
+was changed there. `commit()` mirrors the rule for every task write through
+`followTaskCompletion` (`lib/completion.ts`) and reloads `projects` with it.
+
+**Cancelling a project (`0023`)** asks for `projects.cancel_reason`, shown on the
+project page; leaving Cancelled clears it.
 
 **Expenses (§8).** Only the Project Leader files one; anyone in Accounts &
 Finance verifies it. Bills upload straight from the browser to Cloudinary using
@@ -463,6 +476,10 @@ Since the current baseline:
 | `0018_file_item_dependencies.sql` | A task waits on single files, not whole groups: `tasks.file_item_ids` replaces `tasks.file_group_ids` (each task's groups carried over as all their files, triggers off, so nothing moves). `guard_task_file_items` (own project, each once); `follow_file_item` releases a task waiting on that file and nothing else the working day the file is ticked in, tells the assignee, and re-projects on untick; `drop_file_item_links` on a file's delete. A group's `received_on` is now only for show. Deleting goes through `delete_file_item` / `delete_file_group` (`can_manage_task_groups`): every non-approved task left waiting on nothing must be given a start and due date (`p_dates`, keyed by task id), set before the delete in the same transaction; `release_file_dependants` does that and is not callable directly. Also `set_project_description` / `can_edit_project_description`: the 3D Artists' Team Leader may edit a 3D project's description. Mirrors `lib/files.ts`, `markWaiting`, `canEditProjectDescription`, `FilesDrawer` (Received and delete dialogs) |
 | `0019_invoice_cheque_ready.sql` | Payment follow-ups: the outcome "Cheque ready" (`invoice_calls_outcome_check` re-made with it) and `invoice_calls.cheque_collect_on`, the day the cheque is to be collected — required for that outcome (`invoice_calls_cheque_collect_check`). The browser names the column only when it is set, so other outcomes still save on a database that has not run this yet. Mirrors `INVOICE_CALL_OUTCOMES` / `CHEQUE_READY` / `InvoiceCall.chequeCollectOn` and the Log a call form |
 | `0020_file_waits.sql` | Waiting on files, three rules. (1) A projection keeps up: `reproject_file_waits()` re-projects every open task still waiting on a file not yet in whose start has gone by, from today, at 00:01 IST and once on running; the chain follows as usual. It raises the transaction-local `pms.quiet_change_log` flag, which `tasks_log_change` (re-made with a `when`) skips, so no change log entry is written. (2) `guard_task_file_items`: a task may keep a file that came in while it waited, but may not newly name a received one. (3) `file_items_guard_received`: a file ticked Received cannot be ticked back out, except by a session with no user (the SQL editor), as `0041`. Mirrors `updateFileItem`, `fileChoices` in `TaskFormModal` and the Received button and dialog in `FilesDrawer` |
+| `0021_drop_planning_status.sql` | `project_status` loses "Planning": every project that had it becomes Active, the column defaults to Active, and `make_project_occurrence` starts a copy of a Completed, Cancelled or Archived project as Active. The type is re-made, so no row trigger fires and nothing is written to the change log. Deploy the app first: an older one still sends "Planning", which is then refused. Mirrors `ProjectStatus` / `PROJECT_STATUSES` |
+| `0022_project_completion.sql` | `follow_task_completion()` / `tasks_project_completion`: a project becomes Completed when every task in it is approved and Active again when an open task comes into it (§7). Locks the project row first, so two last approvals at once cannot miss each other. Completes the projects already finished when it runs. Mirrors `followTaskCompletion` in `lib/completion.ts` |
+| `0023_project_cancel_reason.sql` | `projects.cancel_reason`, required to move a project to Cancelled and cleared on leaving it (`guard_cancel_reason`); projects cancelled before need none, and a session with no user is not asked. Deploy the app first. Mirrors `Project.cancelReason` and `ProjectFormModal` |
+| `0024_admin_invoice_links.sql` | `can_link_invoices()` (`can_manage_invoices()` and Admin) writes `invoice_links`, so an Admin ties invoices to projects and individual tasks. Syncing, fetching, deleting and follow-ups stay with `can_manage_invoices()`. Mirrors `canLinkInvoices` |
 | `0010_invoice_follow_up_notification.sql` | `notification_type` gains `invoice_follow_up` (own file: run before 0011) |
 | `0011_invoice_follow_ups.sql` | Payment follow-ups: `invoice_calls` (each call: date, who picked up, outcome from a fixed list, notes, any promised date and amount) and `invoices.next_call_on` / `_note` / `_by`, at most one next call per invoice. Logging a call sets or clears the next one in the same commit (`logInvoiceCalls`, which logs one call on each of several invoices of a company at once); the Zoho upsert never names these columns, so a refetch keeps them. Written by `can_manage_invoices()`; a call is deleted by whoever logged it or a Super Admin. `notify_invoice_follow_ups()` at 09:30 IST sends each caller one notification of their calls due and missed, leaving out settled invoices (no balance, paid, void). Mirrors `canLogInvoiceCalls` / `canDeleteInvoiceCall` and `isSettled` in components/invoice/follow-ups.tsx |
 

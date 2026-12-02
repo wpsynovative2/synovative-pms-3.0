@@ -97,7 +97,7 @@ export default function DashboardPage() {
   }, 0);
 
   const activeProjects = scopedProjects
-    .filter((p) => p.status === "Active" || p.status === "Planning")
+    .filter((p) => p.status === "Active")
     .slice(0, 4);
 
   const hour = new Date().getHours();

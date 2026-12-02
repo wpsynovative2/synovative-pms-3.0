@@ -3,11 +3,10 @@
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { FollowUpsTab, isSettled } from "@/components/invoice/follow-ups";
+import { GroupingControls, InvoiceGroups, useInvoiceGrouping } from "@/components/invoice/grouping";
 import {
   InvoiceDrawer,
-  InvoiceGroupCard,
   InvoiceTable,
-  StatusGroupPicker,
   useInvoiceLinkOptions,
 } from "@/components/invoice/invoice-parts";
 import { FetchInvoiceDialog, SyncDialog } from "@/components/invoice/sync-dialogs";
@@ -32,14 +31,11 @@ import {
 import { todayISO } from "@/lib/calendar";
 import {
   AGE_BUCKETS,
-  INVOICE_GROUP_BY,
   INVOICE_STATUS_FILTERS,
   customerSearchText,
   groupInvoices,
   invoiceAgeDays,
   invoiceStatusLabel,
-  type InvoiceGroupBy,
-  type InvoiceGroupKey,
   formatMoney,
 } from "@/lib/invoices";
 import { canManageInvoices, canViewInvoices } from "@/lib/permissions";
@@ -89,12 +85,7 @@ function Invoices() {
   const [link, setLink] = useState<LinkFilter>("any");
   const [salesperson, setSalesperson] = useState("all");
   const [age, setAge] = useState("any");
-  const [groupBy, setGroupBy] = useState<InvoiceGroupBy>("none");
-  // The statuses to group by. One grouping at a time: picking these clears
-  // Group by, and the other way round.
-  const [statusGroups, setStatusGroups] = useState<string[]>([]);
-  // Groups start closed, so a long list reads as its groups first (as 3D does).
-  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const grouping = useInvoiceGrouping();
   // A task's invoice list links straight to one invoice.
   const [openId, setOpenId] = useState<string | null>(params.get("invoice"));
   const [syncing, setSyncing] = useState(false);
@@ -132,23 +123,9 @@ function Invoices() {
       );
   }, [all, query, status, link, salesperson, age, projects, linkedIds]);
 
-  // Which grouping is on, if any, and its groups. Grouped by status, only the
-  // ticked statuses are shown, one group each.
-  const grouping: InvoiceGroupKey | null = statusGroups.length
-    ? "status"
-    : groupBy !== "none"
-      ? groupBy
-      : null;
-  const groups = useMemo(() => {
-    if (statusGroups.length) {
-      return groupInvoices(
-        list.filter((i) => statusGroups.includes(i.status)),
-        "status",
-      );
-    }
-    return groupBy !== "none" ? groupInvoices(list, groupBy) : [];
-  }, [list, groupBy, statusGroups]);
-  const shownCount = grouping === "status" ? groups.reduce((n, g) => n + g.invoices.length, 0) : list.length;
+  // Grouped by status, only the ticked statuses are shown, one group each.
+  const shown = list.filter(grouping.keeps);
+  const groups = grouping.by ? groupInvoices(shown, grouping.by) : [];
 
   const filtered =
     !!query.trim() || status !== "all" || link !== "any" || salesperson !== "all" || age !== "any";
@@ -283,36 +260,7 @@ function Invoices() {
                 ))}
               </Select>
             </div>
-            <div className="w-full sm:w-56">
-              <Select
-                value={groupBy}
-                active={groupBy !== "none"}
-                onChange={(e) => {
-                  setGroupBy(e.target.value as InvoiceGroupBy);
-                  setStatusGroups([]);
-                  setOpenGroups(new Set());
-                }}
-                aria-label="Group by"
-              >
-                {INVOICE_GROUP_BY.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="w-full sm:w-56">
-              <StatusGroupPicker
-                statuses={statuses}
-                counts={statusCounts}
-                value={statusGroups}
-                onChange={(next) => {
-                  setStatusGroups(next);
-                  if (next.length) setGroupBy("none");
-                  setOpenGroups(new Set());
-                }}
-              />
-            </div>
+            <GroupingControls grouping={grouping} statuses={statuses} counts={statusCounts} />
             {filtered ? (
               <button
                 onClick={() => {
@@ -328,18 +276,18 @@ function Invoices() {
               </button>
             ) : null}
             <span className="ml-auto text-[11px] text-ink-faint">
-              {shownCount} of {all.length} invoices
-              {grouping ? ` · ${groups.length} group${groups.length === 1 ? "" : "s"}` : ""}
+              {shown.length} of {all.length} invoices
+              {grouping.by ? ` · ${groups.length} group${groups.length === 1 ? "" : "s"}` : ""}
             </span>
           </div>
 
-          {shownCount === 0 ? (
+          {shown.length === 0 ? (
             <Card>
               <EmptyState
                 icon={<IconInvoice size={30} />}
-                title={filtered || grouping === "status" ? "No invoices match" : "No invoices yet"}
+                title={filtered || grouping.by === "status" ? "No invoices match" : "No invoices yet"}
                 body={
-                  grouping === "status"
+                  grouping.by === "status"
                     ? "No invoices have the statuses you're grouping by. Tick others, or clear the status grouping."
                     : filtered
                     ? "Try another status, salesperson, age, link filter or search."
@@ -357,39 +305,14 @@ function Invoices() {
               />
             </Card>
           ) : (
-            !grouping ? (
+            !grouping.by ? (
               <Card>
                 <InvoiceTable invoices={list} projects={projects} onOpen={setOpenId} />
               </Card>
             ) : (
-              <div className="flex flex-col gap-2.5">
-                <div className="flex justify-end gap-1.5">
-                  <Button size="sm" onClick={() => setOpenGroups(new Set(groups.map((g) => g.key)))}>
-                    Expand all
-                  </Button>
-                  <Button size="sm" onClick={() => setOpenGroups(new Set())}>
-                    Collapse all
-                  </Button>
-                </div>
-                {groups.map((g) => (
-                  <InvoiceGroupCard
-                    key={g.key}
-                    group={g}
-                    groupBy={grouping}
-                    open={openGroups.has(g.key)}
-                    onToggle={() =>
-                      setOpenGroups((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(g.key)) next.delete(g.key);
-                        else next.add(g.key);
-                        return next;
-                      })
-                    }
-                    projects={projects}
-                    onOpen={setOpenId}
-                  />
-                ))}
-              </div>
+              <InvoiceGroups groups={groups} grouping={grouping}>
+                {(g) => <InvoiceTable invoices={g.invoices} projects={projects} onOpen={setOpenId} />}
+              </InvoiceGroups>
             )
           )}
 

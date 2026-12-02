@@ -1,26 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { LEVEL_STYLE } from "@/components/three-d/task-group-card";
+import { useEffect, useMemo, useState } from "react";
 import {
   IconCheck,
-  IconChevronDown,
-  IconChevronRight,
   IconExternal,
   IconInvoice,
   IconTrash,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Drawer } from "@/components/ui/modal";
-import { Popover } from "@/components/ui/popover";
 import {
   Badge,
   Button,
-  CONTROL_ACTIVE,
   Card,
   EmptyState,
   Field,
-  ProgressBar,
   StatTile,
   cx,
 } from "@/components/ui/primitives";
@@ -33,15 +27,13 @@ import {
   formatAge,
   formatMoney,
   invoiceAgeDays,
-  type InvoiceGroup,
-  type InvoiceGroupKey,
   invoiceStatusLabel,
   invoiceStatusTone,
   readInvoice,
   type InvoiceAddress,
   type InvoiceDetails,
 } from "@/lib/invoices";
-import { canManageInvoices } from "@/lib/permissions";
+import { canLinkInvoices, canManageInvoices } from "@/lib/permissions";
 import { useStore } from "@/lib/store";
 import type { Invoice, InvoiceProjectOption, InvoiceTaskOption } from "@/lib/types";
 
@@ -170,178 +162,6 @@ export function InvoiceTable({
         </tbody>
       </table>
     </div>
-  );
-}
-
-/* --------------------------------------------------------- group cards */
-
-const GROUP_LEVEL_LABEL: Record<InvoiceGroupKey, string> = {
-  display: "Display name",
-  company: "Company",
-  contact: "Primary contact",
-  status: "Status",
-};
-
-/**
- * One group of invoices, laid out as a 3D project lays out its groups
- * (LEVEL_STYLE): a violet-edged card whose header names the group and carries
- * its sums, opening onto the group's own table. How much of the group's total
- * has come in is its progress bar.
- */
-export function InvoiceGroupCard({
-  group,
-  groupBy,
-  open,
-  onToggle,
-  projects,
-  onOpen,
-}: {
-  group: InvoiceGroup<Invoice>;
-  groupBy: InvoiceGroupKey;
-  open: boolean;
-  onToggle: () => void;
-  projects: InvoiceLinkOptions;
-  onOpen: (id: string) => void;
-}) {
-  const billed = group.invoices.filter((i) => i.status !== "void");
-  const total = billed.reduce((sum, i) => sum + i.total, 0);
-  const due = billed.reduce((sum, i) => sum + i.balance, 0);
-  const collected = total > 0 ? Math.round(((total - due) / total) * 100) : 0;
-  const overdue = group.invoices.filter((i) => i.status === "overdue").length;
-  const style = LEVEL_STYLE.group;
-
-  return (
-    <Card className={style.card}>
-      <div className={cx("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3", style.header)}>
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={open}
-          className="flex min-w-48 flex-1 items-center gap-2 text-left"
-        >
-          {open ? (
-            <IconChevronDown size={15} className="shrink-0 text-ink-faint" />
-          ) : (
-            <IconChevronRight size={15} className="shrink-0 text-ink-faint" />
-          )}
-          <span className="flex shrink-0 items-center gap-1.5">
-            <span className={cx("rounded-md px-1.5 py-0.5 text-[12px] font-semibold", style.chip)}>
-              {group.invoices.length}
-            </span>
-            <span className={cx("text-[10px] font-semibold tracking-wide uppercase", style.label)}>
-              {GROUP_LEVEL_LABEL[groupBy]}
-            </span>
-          </span>
-          <span className="truncate text-sm font-semibold text-ink">{group.label}</span>
-          <span className="shrink-0 text-[11px] text-ink-faint">
-            {group.invoices.length} invoice{group.invoices.length === 1 ? "" : "s"}
-            {overdue ? ` · ${overdue} overdue` : ""}
-          </span>
-        </button>
-
-        <div className="flex w-36 flex-col gap-1">
-          <ProgressBar value={collected} barClassName="bg-st-approved" />
-          <span className="text-[10px] text-ink-faint">{collected}% collected</span>
-        </div>
-
-        <div className="text-right font-mono text-[12px] leading-tight">
-          <div className="text-ink-muted">Total {formatMoney(total)}</div>
-          <div className={due > 0 ? "font-medium text-ink" : "text-ink-faint"}>Due {formatMoney(due)}</div>
-        </div>
-      </div>
-
-      {open ? (
-        <div className="border-t border-line-soft">
-          <InvoiceTable invoices={group.invoices} projects={projects} onOpen={onOpen} />
-        </div>
-      ) : null}
-    </Card>
-  );
-}
-
-/* --------------------------------------------------- group by status */
-
-/**
- * Group by status: tick the statuses to group by, and the list shows one
- * group per ticked status, holding only those invoices. None ticked means
- * no status grouping. The page lets one grouping apply at a time.
- */
-export function StatusGroupPicker({
-  statuses,
-  counts,
-  value,
-  onChange,
-}: {
-  statuses: string[];
-  counts: Map<string, number>;
-  value: string[];
-  onChange: (next: string[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const boxRef = useRef<HTMLButtonElement>(null);
-  const label =
-    value.length === 0
-      ? "Group by status"
-      : value.length === 1
-        ? `By status: ${invoiceStatusLabel(value[0])}`
-        : `By status: ${value.length} statuses`;
-  const toggle = (s: string) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s]);
-
-  return (
-    <>
-      <button
-        ref={boxRef}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        className={cx(
-          "flex h-9.5 w-full items-center justify-between gap-2 rounded-[10px] border px-3 text-left text-[13px] text-ink",
-          "focus:border-brand-bright focus:ring-2 focus:ring-brand-bright/25 focus:outline-none",
-          value.length ? CONTROL_ACTIVE : "border-line bg-surface-2",
-        )}
-      >
-        <span className="truncate">{label}</span>
-        <IconChevronDown size={14} className="shrink-0 text-ink-faint" />
-      </button>
-      <Popover anchorRef={boxRef} open={open} onClose={() => setOpen(false)} maxHeight={340} className="w-60 rounded-[10px] p-1">
-        <div role="listbox" aria-multiselectable="true">
-          {statuses.map((s) => {
-            const on = value.includes(s);
-            return (
-              <button
-                key={s}
-                type="button"
-                role="option"
-                aria-selected={on}
-                onClick={() => toggle(s)}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-surface-2"
-              >
-                <span
-                  className={cx(
-                    "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                    on ? "border-brand-bright bg-brand text-on-brand" : "border-line bg-surface",
-                  )}
-                >
-                  {on ? <IconCheck size={11} /> : null}
-                </span>
-                <span className="flex-1">{invoiceStatusLabel(s)}</span>
-                <span className="text-[11px] text-ink-faint">{counts.get(s) ?? 0}</span>
-              </button>
-            );
-          })}
-        </div>
-        {value.length ? (
-          <button
-            type="button"
-            onClick={() => onChange([])}
-            className="mt-1 w-full border-t border-line-soft px-2.5 pt-2 pb-1 text-left text-[12px] text-ink-faint hover:text-ink"
-          >
-            Clear — no status grouping
-          </button>
-        ) : null}
-      </Popover>
-    </>
   );
 }
 
@@ -506,7 +326,7 @@ export function InvoiceDrawer({
           {fetchedBy ? ` by ${fetchedBy.fullName}` : ""}.
         </p>
 
-        {mayManage ? (
+        {canLinkInvoices(currentUser!) ? (
           <InvoiceLinkFields
             invoiceId={invoice.id}
             options={projects}

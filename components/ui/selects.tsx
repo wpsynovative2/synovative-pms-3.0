@@ -14,6 +14,31 @@ export interface Option {
   disabled?: boolean;
 }
 
+/** The box in front of an option that can be ticked. */
+function TickBox({ on }: { on: boolean }) {
+  return (
+    <span
+      className={cx(
+        "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+        on ? "border-brand-bright bg-brand-bright" : "border-line-soft",
+      )}
+    >
+      {on ? (
+        <svg viewBox="0 0 12 12" className="h-3 w-3 text-on-brand">
+          <path
+            d="m2.5 6.2 2.2 2.3L9.5 3.6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+    </span>
+  );
+}
+
 /* ---------------------------------------------------------- MultiSelect */
 
 /** Chips above a searchable dropdown — the pattern from the reference design. */
@@ -147,25 +172,7 @@ export function MultiSelect({
                             : "text-ink-muted hover:bg-surface-3 hover:text-ink",
                       )}
                     >
-                      <span
-                        className={cx(
-                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                          on ? "border-brand-bright bg-brand-bright" : "border-line-soft",
-                        )}
-                      >
-                        {on ? (
-                          <svg viewBox="0 0 12 12" className="h-3 w-3 text-on-brand">
-                            <path
-                              d="m2.5 6.2 2.2 2.3L9.5 3.6"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        ) : null}
-                      </span>
+                      <TickBox on={on} />
                       {o.avatarName ? <Avatar name={o.avatarName} size={22} /> : null}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{o.label}</span>
@@ -182,6 +189,99 @@ export function MultiSelect({
           </Popover>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------- MultiFilter */
+
+/**
+ * A list filter that takes several choices, looking like the single-choice
+ * Selects beside it. Nothing ticked means everything.
+ */
+export function MultiFilter({
+  options,
+  value,
+  onChange,
+  allLabel,
+  noun,
+  className,
+  "aria-label": ariaLabel,
+}: {
+  options: Option[];
+  value: string[];
+  onChange: (next: string[]) => void;
+  /** What it reads with nothing ticked, and the option that clears it. */
+  allLabel: string;
+  /** Plural, for "3 statuses". */
+  noun: string;
+  className?: string;
+  "aria-label"?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  const label =
+    value.length === 0
+      ? allLabel
+      : value.length === 1
+        ? (options.find((o) => o.value === value[0])?.label ?? allLabel)
+        : `${value.length} ${noun}`;
+
+  const row = (key: string, text: string, on: boolean, onClick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={on}
+      onClick={onClick}
+      className={cx(
+        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors",
+        on ? "bg-brand/25 text-ink" : "text-ink-muted hover:bg-surface-3 hover:text-ink",
+      )}
+    >
+      <TickBox on={on} />
+      <span className="min-w-0 flex-1 truncate">{text}</span>
+    </button>
+  );
+
+  return (
+    <div ref={boxRef} className={className}>
+      <button
+        type="button"
+        aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={cx(
+          "flex h-9.5 w-full items-center gap-2 rounded-[10px] border px-3 text-left text-[13px] text-ink transition-colors",
+          value.length ? CONTROL_ACTIVE : "border-line bg-surface-2",
+          "focus:border-brand-bright focus:ring-2 focus:ring-brand-bright/25 focus:outline-none",
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <IconChevronDown size={15} className="shrink-0 text-ink-faint" />
+      </button>
+
+      <Popover
+        anchorRef={boxRef}
+        open={open}
+        onClose={() => setOpen(false)}
+        className="min-w-56 rounded-[10px] p-1"
+      >
+        <div role="menu" aria-label={ariaLabel}>
+          {row("", allLabel, value.length === 0, () => onChange([]))}
+          {options.map((o) =>
+            row(o.value, o.label, value.includes(o.value), () =>
+              onChange(
+                value.includes(o.value)
+                  ? value.filter((x) => x !== o.value)
+                  : [...value, o.value],
+              ),
+            ),
+          )}
+        </div>
+      </Popover>
     </div>
   );
 }

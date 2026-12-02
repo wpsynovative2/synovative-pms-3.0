@@ -16,7 +16,7 @@ import { Badge, Button, SearchInput, cx } from "@/components/ui/primitives";
 import { formatShortDate, monthOf } from "@/lib/calendar";
 import { customerSearchText, customerSubline, formatMoney } from "@/lib/invoices";
 import { PROJECT_STATUS_STYLE } from "@/lib/master-data";
-import { canManageInvoices, canViewInvoices } from "@/lib/permissions";
+import { canLinkInvoices, canViewInvoices } from "@/lib/permissions";
 import { useStore } from "@/lib/store";
 import type { Database, Invoice, Project, ProjectStatus } from "@/lib/types";
 
@@ -408,7 +408,7 @@ function WorkItem({
   companyName: string;
 }) {
   const { currentUser } = useStore();
-  const mayLink = canManageInvoices(currentUser!);
+  const mayLink = canLinkInvoices(currentUser!);
   const edit = useLinkEdit();
   const [linking, setLinking] = useState(false);
   const style = KIND_STYLE[row.kind];

@@ -26,6 +26,7 @@ import {
   Input,
   Select,
   Switch,
+  Textarea,
   cx,
 } from "@/components/ui/primitives";
 import { RecurrencePicker } from "@/components/ui/recurrence-picker";
@@ -273,6 +274,8 @@ interface FormState {
   deadline: string;
   description: string;
   status: ProjectStatus;
+  /** Why it is Cancelled; asked for when it is moved there (0023). */
+  cancelReason: string;
   priority: Priority;
   leaderId: string;
   memberIds: string[];
@@ -351,7 +354,8 @@ export function ProjectFormModal({
     startDate: project?.startDate ?? (copyOf ? copyStart : defaultStart),
     deadline: project?.deadline ?? copyDeadline ?? addDays(defaultStart, 30),
     description: source?.description ?? "",
-    status: project?.status ?? "Planning",
+    status: project?.status ?? "Active",
+    cancelReason: project?.cancelReason ?? "",
     priority: source?.priority ?? "Medium",
     leaderId: source?.leaderId ?? "",
     memberIds: source?.memberIds ?? [],
@@ -373,6 +377,8 @@ export function ProjectFormModal({
   );
   const [drafts, setDrafts] = useState<TaskDraft[]>([]);
   const [touched, setTouched] = useState(false);
+  /** As the form opened: it can move on its own while the form is up (0022). */
+  const [opened] = useState({ status: project?.status, cancelReason: project?.cancelReason ?? "" });
 
   // Only a blueprint carries the rule (0009); copies and ordinary projects don't.
   const mayRepeat =
@@ -735,6 +741,13 @@ export function ProjectFormModal({
       form.deadline < form.startDate
         ? "The deadline must be on or after the start date."
         : undefined,
+    // One cancelled before the reason was asked for may stay without (0023).
+    cancelReason:
+      form.status === "Cancelled" &&
+      !form.cancelReason.trim() &&
+      (opened.status !== "Cancelled" || opened.cancelReason)
+        ? "Say why the project is being cancelled."
+        : undefined,
     repeat: mayRepeat
       ? repeat
         ? ruleError(repeat, form.startDate)
@@ -759,6 +772,7 @@ export function ProjectFormModal({
       deadline: form.deadline,
       description: form.description,
       status: form.status,
+      ...(form.status === "Cancelled" ? { cancelReason: form.cancelReason.trim() } : {}),
       priority: form.priority,
       leaderId: form.leaderId || null,
       memberIds: form.memberIds,
@@ -775,7 +789,12 @@ export function ProjectFormModal({
     };
 
     if (project) {
-      updateProject(project.id, payload);
+      // A status nobody changed here is not sent: the project may have completed
+      // itself since the form opened (0022), and this would undo it.
+      const patch: Partial<typeof payload> = { ...payload };
+      if (form.status === opened.status) delete patch.status;
+      if (patch.cancelReason === opened.cancelReason) delete patch.cancelReason;
+      updateProject(project.id, patch);
       onClose();
       return;
     }
@@ -1082,6 +1101,21 @@ export function ProjectFormModal({
             </Select>
           </Field>
         </div>
+
+        {form.status === "Cancelled" ? (
+          <Field
+            label="Reason for cancelling"
+            required
+            error={touched ? errors.cancelReason : undefined}
+          >
+            <Textarea
+              rows={3}
+              value={form.cancelReason}
+              onChange={(e) => set("cancelReason", e.target.value)}
+              placeholder="Why is this project being cancelled?"
+            />
+          </Field>
+        ) : null}
 
         <Field
           label="Project Leader"

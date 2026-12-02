@@ -31,6 +31,7 @@ import {
   cx,
 } from "@/components/ui/primitives";
 import { SearchSelect } from "@/components/ui/selects";
+import { GroupingControls, InvoiceGroups, useInvoiceGrouping } from "./grouping";
 import { RefetchButton, useInvoiceRefetch } from "./refetch";
 import {
   addWorkingDays,
@@ -45,6 +46,7 @@ import {
   customerSearchText,
   customerSubline,
   formatMoney,
+  groupInvoices,
   invoiceCompany,
   invoiceCompanyKey,
   invoiceStatusLabel,
@@ -1083,6 +1085,12 @@ function useLastCalls() {
 
 type LastCalls = ReturnType<typeof useLastCalls>;
 
+/** Where a status comes in Books' order; one it doesn't list comes last. */
+const statusRank = (s: string) => {
+  const at = INVOICE_STATUS_FILTERS.indexOf(s);
+  return at < 0 ? 99 : at;
+};
+
 export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }) {
   const { db, currentUser } = useStore();
   const user = currentUser!;
@@ -1105,11 +1113,17 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
   // Invoices ticked for one call, always of one company (FollowUpTable keeps it so).
   const [picked, setPicked] = useState<string[]>([]);
   const [bulk, setBulk] = useState<"log" | "schedule" | null>(null);
+  // Kept here, not in the tables: a group's table goes when its last invoice leaves it.
+  const [logging, setLogging] = useState<Invoice | null>(null);
+  const [scheduling, setScheduling] = useState<Invoice | null>(null);
   const [confirmingRefetch, setConfirmingRefetch] = useState(false);
+  // One grouping for all four lists, as with the filters.
+  const grouping = useInvoiceGrouping();
 
   const changeView = (next: View) => {
     setView(next);
     setPicked([]);
+    grouping.setOpen([]);
   };
 
   const q = query.trim().toLowerCase();
@@ -1156,7 +1170,15 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
 
   const rows =
     view === "to-call" ? toCall : view === "upcoming" ? upcoming : view === "unscheduled" ? unscheduled : [];
-  const shown = rows.filter((i) => invoiceMatches(i) && lastCallMatches(i));
+  const shown = rows.filter((i) => invoiceMatches(i) && lastCallMatches(i) && grouping.keeps(i));
+  // A call is grouped as the invoice it was about.
+  const logShown = log
+    .map((call) => ({ ...invoiceById.get(call.invoiceId)!, call }))
+    .filter(grouping.keeps);
+  const groups = grouping.by && view !== "log" ? groupInvoices(shown, grouping.by) : [];
+  const logGroups = grouping.by && view === "log" ? groupInvoices(logShown, grouping.by) : [];
+  const groupCount = view === "log" ? logGroups.length : groups.length;
+  const groupsText = grouping.by ? ` · ${groupCount} group${groupCount === 1 ? "" : "s"}` : "";
   // What is ticked and still on screen: a filter that hides a row unticks it.
   const selected = shown.filter((i) => picked.includes(i.id));
   const selectedKey = selected.length ? invoiceCompanyKey(selected[0]) : null;
@@ -1192,13 +1214,21 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
   }, [open]);
 
   // The statuses unpaid invoices are in, in Books' order.
-  const statusOptions = useMemo(() => {
-    const rank = (s: string) => {
-      const at = INVOICE_STATUS_FILTERS.indexOf(s);
-      return at < 0 ? 99 : at;
-    };
-    return [...new Set(open.map((i) => i.status))].sort((a, b) => rank(a) - rank(b));
-  }, [open]);
+  const statusOptions = useMemo(
+    () => [...new Set(open.map((i) => i.status))].sort((a, b) => statusRank(a) - statusRank(b)),
+    [open],
+  );
+
+  // What can be grouped by here: calls are also logged on invoices since paid.
+  const groupable: Invoice[] =
+    view === "log" ? log.map((c) => invoiceById.get(c.invoiceId)!) : rows;
+  const statusCounts = new Map<string, number>();
+  for (const i of groupable) statusCounts.set(i.status, (statusCounts.get(i.status) ?? 0) + 1);
+  const statusGroupOptions = [
+    ...new Set([...statusOptions, ...statusCounts.keys(), ...grouping.statuses]),
+  ]
+    .filter(Boolean)
+    .sort((a, b) => statusRank(a) - statusRank(b));
 
   const filtering = !!q || !!company || !!status || !!overdue || !!lastFilter;
   const clearFilters = () => {
@@ -1214,6 +1244,19 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
     else void refetch(shown);
   };
   const refetchLabel = progress ? `Refetching ${progress.done} of ${progress.total}…` : null;
+
+  const table = (invoices: Invoice[]) => (
+    <FollowUpTable
+      invoices={invoices}
+      onOpen={onOpen}
+      calls={calls}
+      picked={picked}
+      selectedKey={selectedKey}
+      onToggle={toggle}
+      onLog={setLogging}
+      onSchedule={setScheduling}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -1314,6 +1357,7 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
             </Select>
           </div>
         ) : null}
+        <GroupingControls grouping={grouping} statuses={statusGroupOptions} counts={statusCounts} />
         {filtering ? (
           <button
             onClick={clearFilters}
@@ -1322,10 +1366,15 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
             <IconFilter size={13} /> Clear
           </button>
         ) : null}
+        {view === "log" && grouping.by ? (
+          <span className="ml-auto text-[11px] text-ink-faint">
+            {logShown.length} of {log.length} calls{groupsText}
+          </span>
+        ) : null}
         {view !== "log" ? (
           <span className="ml-auto flex items-center gap-2.5">
             <span className="text-[11px] text-ink-faint">
-              {shown.length} of {rows.length} invoices
+              {shown.length} of {rows.length} invoices{groupsText}
             </span>
             {mayLog && shown.length ? (
               <Button
@@ -1381,45 +1430,37 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
       ) : null}
 
       {view === "log" ? (
-        log.length === 0 ? (
+        logShown.length === 0 ? (
           <Card>
             <EmptyState
               icon={<IconClock size={30} />}
-              title={filtering ? "No calls match" : "No calls logged"}
+              title={filtering || grouping.by === "status" ? "No calls match" : "No calls logged"}
               body={
-                filtering
-                  ? "Try another company, status or due date, or clear the filters."
-                  : "Calls logged against invoices appear here, newest first."
+                grouping.by === "status"
+                  ? "No calls here are on invoices with the statuses you're grouping by. Tick others, or clear the status grouping."
+                  : filtering
+                    ? "Try another company, status or due date, or clear the filters."
+                    : "Calls logged against invoices appear here, newest first."
               }
             />
           </Card>
+        ) : grouping.by ? (
+          <InvoiceGroups groups={logGroups} grouping={grouping} entry="call">
+            {(g) => (
+              <div className="p-3">
+                <CallLog calls={g.invoices} onOpen={onOpen} />
+              </div>
+            )}
+          </InvoiceGroups>
         ) : (
-          <ul className="flex flex-col gap-2">
-            {log.slice(0, 200).map((c) => {
-              const i = invoiceById.get(c.invoiceId)!;
-              return (
-                <CallItem
-                  key={c.id}
-                  call={c}
-                  heading={
-                    <button
-                      onClick={() => onOpen(i.id)}
-                      className="mb-1.5 block text-left text-[13px] font-semibold text-ink hover:text-brand-bright"
-                    >
-                      {i.invoiceNumber} <span className="font-normal text-ink-muted">· {i.customerName}</span>
-                    </button>
-                  }
-                />
-              );
-            })}
-          </ul>
+          <CallLog calls={logShown} onOpen={onOpen} />
         )
       ) : shown.length === 0 ? (
         <Card>
           <EmptyState
             icon={<IconPhone size={30} />}
             title={
-              filtering
+              filtering || grouping.by === "status"
                 ? "No invoices match"
                 : view === "to-call"
                   ? "No calls due"
@@ -1428,26 +1469,26 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
                     : "Every unpaid invoice has a call scheduled"
             }
             body={
-              filtering
-                ? "Try another company, status, due date or last call, or clear the filters."
-                : view === "unscheduled"
-                  ? undefined
-                  : "Schedule calls from Not scheduled, or from any invoice."
+              grouping.by === "status"
+                ? "No invoices here have the statuses you're grouping by. Tick others, or clear the status grouping."
+                : filtering
+                  ? "Try another company, status, due date or last call, or clear the filters."
+                  : view === "unscheduled"
+                    ? undefined
+                    : "Schedule calls from Not scheduled, or from any invoice."
             }
           />
         </Card>
+      ) : grouping.by ? (
+        <InvoiceGroups groups={groups} grouping={grouping}>
+          {(g) => table(g.invoices)}
+        </InvoiceGroups>
       ) : (
-        <Card>
-          <FollowUpTable
-            invoices={shown}
-            onOpen={onOpen}
-            calls={calls}
-            picked={picked}
-            onToggle={toggle}
-          />
-        </Card>
+        <Card>{table(shown)}</Card>
       )}
 
+      {logging ? <LogCallModal invoices={[logging]} onClose={() => setLogging(null)} /> : null}
+      {scheduling ? <ScheduleCallModal invoices={[scheduling]} onClose={() => setScheduling(null)} /> : null}
       {bulk === "log" && selected.length ? (
         <LogCallModal invoices={selected} onClose={() => setBulk(null)} onSaved={() => setPicked([])} />
       ) : null}
@@ -1467,6 +1508,34 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
   );
 }
 
+/** Calls newest first, each naming its invoice. Only the first 200 are listed. */
+function CallLog({
+  calls,
+  onOpen,
+}: {
+  calls: (Invoice & { call: InvoiceCall })[];
+  onOpen: (invoiceId: string) => void;
+}) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {calls.slice(0, 200).map(({ call, ...i }) => (
+        <CallItem
+          key={call.id}
+          call={call}
+          heading={
+            <button
+              onClick={() => onOpen(i.id)}
+              className="mb-1.5 block text-left text-[13px] font-semibold text-ink hover:text-brand-bright"
+            >
+              {i.invoiceNumber} <span className="font-normal text-ink-muted">· {i.customerName}</span>
+            </button>
+          }
+        />
+      ))}
+    </ul>
+  );
+}
+
 /** "Today", "Yesterday", "12 days ago": how long since a date, counted to today. */
 function daysAgo(iso: string) {
   const days = daysBetween(iso, todayISO());
@@ -1479,30 +1548,34 @@ function daysAgo(iso: string) {
  * The follow-up list. Whoever logs calls can tick invoices to log one call (or
  * schedule one) for all of them, one company at a time: once one is ticked,
  * other companies' rows cannot be. The header box ticks every row of the
- * ticked company, or every row when the list is down to one company.
+ * ticked company, or every row when the list is down to one company. A grouped
+ * list is one of these per group, so the ticked company comes from outside.
  */
 function FollowUpTable({
   invoices,
   onOpen,
   calls,
   picked,
+  selectedKey,
   onToggle,
+  onLog,
+  onSchedule,
 }: {
   invoices: Invoice[];
   onOpen: (invoiceId: string) => void;
   calls: LastCalls;
   picked: string[];
+  /** The company of what is ticked, in this table or another group's. */
+  selectedKey: string | null;
   onToggle: (ids: string[], on: boolean) => void;
+  onLog: (invoice: Invoice) => void;
+  onSchedule: (invoice: Invoice) => void;
 }) {
   const { currentUser, userById } = useStore();
   const mayLog = canLogInvoiceCalls(currentUser!);
-  const [logging, setLogging] = useState<Invoice | null>(null);
-  const [scheduling, setScheduling] = useState<Invoice | null>(null);
   const today = todayISO();
 
   const pickedSet = new Set(picked);
-  const first = invoices.find((i) => pickedSet.has(i.id));
-  const selectedKey = first ? invoiceCompanyKey(first) : null;
   const companies = new Set(invoices.map(invoiceCompanyKey));
   const tickable = selectedKey
     ? invoices.filter((i) => invoiceCompanyKey(i) === selectedKey)
@@ -1643,13 +1716,13 @@ function FollowUpTable({
                       <RefetchButton invoice={i} />
                       <Button
                         size="sm"
-                        onClick={() => setScheduling(i)}
+                        onClick={() => onSchedule(i)}
                         aria-label={i.nextCallOn ? "Move the call" : "Schedule a call"}
                         title={i.nextCallOn ? "Move the call" : "Schedule a call"}
                       >
                         <IconCalendar size={13} />
                       </Button>
-                      <Button size="sm" variant="primary" onClick={() => setLogging(i)}>
+                      <Button size="sm" variant="primary" onClick={() => onLog(i)}>
                         <IconPhone size={13} /> Log call
                       </Button>
                     </div>
@@ -1660,9 +1733,6 @@ function FollowUpTable({
           })}
         </tbody>
       </table>
-
-      {logging ? <LogCallModal invoices={[logging]} onClose={() => setLogging(null)} /> : null}
-      {scheduling ? <ScheduleCallModal invoices={[scheduling]} onClose={() => setScheduling(null)} /> : null}
     </div>
   );
 }

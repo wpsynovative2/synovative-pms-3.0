@@ -95,7 +95,6 @@ export interface SeriesLink {
 /* ------------------------------------------------------------- Projects */
 
 export type ProjectStatus =
-  | "Planning"
   | "Active"
   | "On Hold"
   | "Completed"
@@ -117,6 +116,8 @@ export interface Project {
   deadline: string;
   description: string;
   status: ProjectStatus;
+  /** Why it was cancelled (0023). Empty unless it is Cancelled. */
+  cancelReason?: string;
   priority: Priority;
   /** null — nobody leads it yet (§7.1). */
   leaderId: string | null;

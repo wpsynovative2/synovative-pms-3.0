@@ -12,6 +12,7 @@ import {
   Select,
   cx,
 } from "@/components/ui/primitives";
+import { MultiFilter } from "@/components/ui/selects";
 import {
   PRIORITIES,
   TASK_STATUS_STYLE,
@@ -51,8 +52,11 @@ export const TASK_SORT_LABEL: Record<TaskSort, string> = {
 
 export interface TaskFilterState {
   query: string;
-  /** "overdue" is not a stored status — it is the same rule the badges use. */
-  status: TaskStatus | "all" | "open" | "overdue";
+  /**
+   * Any of these; none means all. "overdue" is not a stored status — it is the
+   * same rule the badges use.
+   */
+  statuses: (TaskStatus | "open" | "overdue")[];
   priority: Priority | "all";
   department: string;
   /** A profile id, "all", or "none" for work nobody holds yet. */
@@ -69,7 +73,7 @@ export interface TaskFilterState {
 
 export const emptyTaskFilters: TaskFilterState = {
   query: "",
-  status: "all",
+  statuses: [],
   createdById: "all",
   priority: "all",
   department: "all",
@@ -117,11 +121,13 @@ export function applyTaskFilters(
       !t.tags.some((x) => x.toLowerCase().includes(q))
     )
       return false;
-    if (f.status === "open") {
-      if (t.status === "Approved") return false;
-    } else if (f.status === "overdue") {
-      if (!isOverdue(t)) return false;
-    } else if (f.status !== "all" && t.status !== f.status) return false;
+    if (
+      f.statuses.length &&
+      !f.statuses.some((s) =>
+        s === "open" ? t.status !== "Approved" : s === "overdue" ? isOverdue(t) : t.status === s,
+      )
+    )
+      return false;
     if (f.priority !== "all" && t.priority !== f.priority) return false;
     if (f.department !== "all" && t.department !== f.department) return false;
     if (f.assigneeId === "none") {
@@ -159,6 +165,12 @@ export function applyTaskFilters(
 
   return matched.sort((a, b) => done(a) - done(b) || order[f.sort](a, b));
 }
+
+const STATUS_OPTIONS = [
+  { value: "open", label: "Open (not approved)" },
+  { value: "overdue", label: "Overdue" },
+  ...TASK_STATUSES.map((s) => ({ value: s, label: s })),
+];
 
 export function TaskFilters({
   value,
@@ -203,24 +215,15 @@ export function TaskFilters({
         onChange={(e) => set("query", e.target.value)}
       />
 
-      <Select
-        className="w-auto min-w-36"
-        value={value.status}
-        active={value.status !== "all"}
-        onChange={(e) =>
-          set("status", e.target.value as TaskFilterState["status"])
-        }
+      <MultiFilter
+        className="w-52"
+        options={STATUS_OPTIONS}
+        value={value.statuses}
+        onChange={(v) => set("statuses", v as TaskFilterState["statuses"])}
+        allLabel="All statuses"
+        noun="statuses"
         aria-label="Status"
-      >
-        <option value="all">All statuses</option>
-        <option value="open">Open (not approved)</option>
-        <option value="overdue">Overdue</option>
-        {TASK_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </Select>
+      />
 
       <Select
         className="w-auto min-w-32"

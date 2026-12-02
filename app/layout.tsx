@@ -26,6 +26,11 @@ const mono = JetBrains_Mono({
   variable: "--font-app-mono",
   subsets: ["latin"],
   display: "swap",
+  // Left to itself Next stands in Arial at 135%, so every figure reads oversized
+  // when the font can't be fetched. (adjustFontFallback: false alone is ignored
+  // by Turbopack then.)
+  adjustFontFallback: false,
+  fallback: ["ui-monospace", "Consolas", "monospace"],
 });
 
 export const metadata: Metadata = {

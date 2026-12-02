@@ -1008,7 +1008,7 @@ function ConvertModal({
         startDate,
         deadline,
         description: buildDescription(),
-        status: "Planning",
+        status: "Active",
         priority,
         leaderId: leaderId || null,
         memberIds: [],

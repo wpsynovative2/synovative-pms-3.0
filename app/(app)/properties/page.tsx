@@ -71,13 +71,7 @@ import {
   type PropertyConfig,
 } from "@/lib/types";
 
-/** "Has an Active project" is the one most asked for, so it leads. */
-const STATUS_CHOICES: ProjectStatus[] = [
-  "Active",
-  ...PROJECT_STATUSES.filter((s) => s !== "Active"),
-];
-
-/** "an Active", "a Planning". */
+/** "an Active", "a Completed". */
 const withArticle = (word: string) => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
 
 type DriveFilter = "" | "made" | "missing";
@@ -331,7 +325,7 @@ export default function PropertiesPage() {
           aria-label="Project status"
         >
           <option value="">Any project status</option>
-          {STATUS_CHOICES.map((s) => (
+          {PROJECT_STATUSES.map((s) => (
             <option key={s} value={s}>
               Has {withArticle(s)} project
             </option>

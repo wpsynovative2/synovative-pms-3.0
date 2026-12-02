@@ -2,6 +2,7 @@
 
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { todayISO } from "./calendar";
+import { followTaskCompletion } from "./completion";
 import { markWaiting } from "./dependencies";
 import { datesParam, restampGroups, type FreedTaskDates } from "./files";
 import { splitBlueprints } from "./recurrence";
@@ -311,7 +312,13 @@ function commit(
   optimistic: ((db: Database) => Database) | null,
   write: (client: SupabaseClient) => Promise<unknown>,
 ): Promise<boolean> {
-  if (optimistic) setDb(optimistic(state.db));
+  let touched = scopes;
+  if (optimistic) {
+    // A task approved, reopened, added or removed may move its project (0022).
+    const followed = followTaskCompletion(state.db, optimistic(state.db));
+    setDb(followed.db);
+    if (followed.touched) touched = [...scopes, "projects"];
+  }
   pendingWrites += 1;
   writeEpoch += 1;
   const result = chain.then(async () => {
@@ -323,7 +330,7 @@ function commit(
       return false;
     } finally {
       pendingWrites -= 1;
-      requestRefresh(scopes);
+      requestRefresh(touched);
     }
   });
   chain = result;
@@ -3555,7 +3562,8 @@ const crmActions = {
    * waits for it and then reloads tasks and content rather than guessing.
    */
   splitContentTask(taskId: string, input: SplitContentInput): Promise<boolean> {
-    return commit(["tasks", "content", "notifications"], null, (c) =>
+    // The new task reopens a completed project (0022).
+    return commit(["projects", "tasks", "content", "notifications"], null, (c) =>
       run(
         c.rpc("split_content_task", {
           p_task_id: taskId,
