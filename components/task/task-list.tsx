@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { IconFilter, IconTasks } from "@/components/ui/icons";
+import { Paged } from "@/components/ui/paged";
 import {
   Avatar,
   Card,
@@ -596,10 +597,13 @@ export function TaskListCard({
   showProject = true,
   emptyTitle = "No tasks match these filters",
   emptyBody,
+  resetKey,
 }: {
   tasks: Task[];
   onOpen: (id: string) => void;
   showProject?: boolean;
+  /** The filters in force: a change starts again from the first page. */
+  resetKey?: string;
   emptyTitle?: string;
   emptyBody?: string;
 }) {
@@ -615,21 +619,25 @@ export function TaskListCard({
     );
   }
   return (
-    <Card className="overflow-hidden">
-      <TaskTableHeader />
-      {/* Re-keying on the visible set restarts the entrance animation whenever
-          a filter changes which rows are shown. */}
-      <div key={signatureOf(tasks)} className="rows-in">
-        {tasks.map((t) => (
-          <TaskRow
-            key={t.id}
-            task={t}
-            onOpen={onOpen}
-            showProject={showProject}
-          />
-        ))}
-      </div>
-    </Card>
+    <Paged items={tasks} noun="tasks" resetKey={resetKey}>
+      {(rows) => (
+        <Card className="overflow-hidden">
+          <TaskTableHeader />
+          {/* Re-keying on the visible set restarts the entrance animation whenever
+              a filter or the page changes which rows are shown. */}
+          <div key={signatureOf(rows)} className="rows-in">
+            {rows.map((t) => (
+              <TaskRow
+                key={t.id}
+                task={t}
+                onOpen={onOpen}
+                showProject={showProject}
+              />
+            ))}
+          </div>
+        </Card>
+      )}
+    </Paged>
   );
 }
 
@@ -672,49 +680,53 @@ export function TaskTimeline({
   }
 
   return (
-    <ol className="relative space-y-3 py-2 pl-8">
-      <span className="absolute top-3 bottom-3 left-[13px] w-px bg-line" />
-      {ordered.map((task) => {
-        const assignee = userById(task.assigneeId);
-        const running = isTimerRunning(task);
-        return (
-          <li key={task.id} className="relative">
-            <span
-              className={cx(
-                "absolute top-4 -left-8 h-3.5 w-3.5 rounded-full border-2 border-canvas",
-                TASK_STATUS_STYLE[task.status].dot,
-                running && "ring-2 ring-brand-bright/60",
-              )}
-            />
-            <button
-              onClick={() => onOpen(task.id)}
-              className="group w-full rounded-xl border border-line bg-surface-2/70 px-4 py-3 text-left transition-colors hover:border-brand-bright/40 hover:bg-surface-2"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
-                  {taskLabel(task)}
-                </span>
-                <OverdueBadge task={task} />
-                <PriorityBadge priority={task.priority} />
-                <StatusBadge status={task.status} task={task} />
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
-                {assignee ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <Avatar name={assignee.fullName} size={18} />
-                    {assignee.fullName}
-                  </span>
-                ) : null}
-                <span className="text-ink-faint">{task.department}</span>
-                <DueDate task={task} />
-                <span className="font-mono text-ink-faint">
-                  {formatDuration(taskElapsedMs(task))} / {task.estimatedHours}h
-                </span>
-              </div>
-            </button>
-          </li>
-        );
-      })}
-    </ol>
+    <Paged items={ordered} noun="tasks" pagerClassName="pb-2">
+      {(rows) => (
+        <ol className="relative space-y-3 py-2 pl-8">
+          <span className="absolute top-3 bottom-3 left-[13px] w-px bg-line" />
+          {rows.map((task) => {
+            const assignee = userById(task.assigneeId);
+            const running = isTimerRunning(task);
+            return (
+              <li key={task.id} className="relative">
+                <span
+                  className={cx(
+                    "absolute top-4 -left-8 h-3.5 w-3.5 rounded-full border-2 border-canvas",
+                    TASK_STATUS_STYLE[task.status].dot,
+                    running && "ring-2 ring-brand-bright/60",
+                  )}
+                />
+                <button
+                  onClick={() => onOpen(task.id)}
+                  className="group w-full rounded-xl border border-line bg-surface-2/70 px-4 py-3 text-left transition-colors hover:border-brand-bright/40 hover:bg-surface-2"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                      {taskLabel(task)}
+                    </span>
+                    <OverdueBadge task={task} />
+                    <PriorityBadge priority={task.priority} />
+                    <StatusBadge status={task.status} task={task} />
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
+                    {assignee ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Avatar name={assignee.fullName} size={18} />
+                        {assignee.fullName}
+                      </span>
+                    ) : null}
+                    <span className="text-ink-faint">{task.department}</span>
+                    <DueDate task={task} />
+                    <span className="font-mono text-ink-faint">
+                      {formatDuration(taskElapsedMs(task))} / {task.estimatedHours}h
+                    </span>
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Paged>
   );
 }

@@ -224,7 +224,8 @@ DEFINER` functions that re-check the rule themselves. The service-role key is
 used only by the `/api/admin/users` routes (after checking the caller's role) and
 the `create-admin` script.
 
-**Data flow.** On sign-in the app loads everything the user may see; each save
+**Data flow.** On sign-in the app loads users, projects and tasks, and each other
+module's data the first time a screen needs it; lists show 50 rows at a time. Each save
 updates the screen immediately, is written to Supabase in order, and then
 refetches only the affected area. If a save fails, the user sees why and the
 screen reverts. The user's own notifications arrive live over Realtime (§19);

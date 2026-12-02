@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CollabPanel } from "@/components/collab/collab-panel";
 import {
   PropertyWorkToggle,
@@ -33,6 +33,7 @@ import {
   IconTrash,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Drawer, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import { ButtonLoader } from "@/components/ui/loader";
 import {
   Badge,
@@ -62,6 +63,7 @@ import {
   canSeeNotInvoicedProperties,
 } from "@/lib/permissions";
 import { addMonths, formatDate, formatMonth, monthOf, todayISO } from "@/lib/calendar";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore, type DriveResult, type PropertyInput } from "@/lib/store";
 import {
   CONFIG_STATUSES,
@@ -82,6 +84,15 @@ type DriveFilter = "" | "made" | "missing";
  * client, which is the "Acc:" line on the workflow deck.
  */
 export default function PropertiesPage() {
+  const { currentUser } = useStore();
+  return (
+    <ScopeGate scopes={canSeeNotInvoicedProperties(currentUser!) ? ["crm", "invoices"] : ["crm"]}>
+      <PropertiesScreen />
+    </ScopeGate>
+  );
+}
+
+function PropertiesScreen() {
   const { db, currentUser, companyById, clientById, deleteProperty } = useStore();
   const user = currentUser!;
   const params = useSearchParams();
@@ -105,12 +116,13 @@ export default function PropertiesPage() {
 
   const uninvoiced = useMemo(() => {
     const ids = new Set<string>();
+    if (!mayTrackBilling) return ids;
     for (const p of db.properties) {
       const w = propertyWork(db, p.id, true);
       if (w.projects.length || w.tasks.length) ids.add(p.id);
     }
     return ids;
-  }, [db]);
+  }, [db, mayTrackBilling]);
   const notInvoicedView = mayTrackBilling && view === "uninvoiced";
 
   // Month and status test the same project: Active + December 2026 is an
@@ -412,103 +424,111 @@ export default function PropertiesPage() {
           )}
         </Card>
       ) : (
-        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((p) => {
-            const company = companyById(p.companyId);
-            const contacts = contactNames(p, clientById);
-            const open = p.configs.filter((c) => c.status === "Open").length;
-            return (
-              <Card key={p.id} className="flex flex-col p-4">
-                <div className="flex items-start gap-2.5">
-                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
-                    <IconProperty size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <button
-                      onClick={() => setOpenId(p.id)}
-                      className="block max-w-full truncate text-left text-[14px] font-semibold text-ink hover:text-brand-bright"
-                    >
-                      {p.name}
-                    </button>
-                    <p className="truncate text-[11px] text-ink-faint">
-                      {company?.name ?? "Unknown company"}
-                    </p>
-                  </div>
-                  {p.driveFolderId ? (
-                    <a
-                      href={p.driveFolderUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="Open the Drive folder"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-muted hover:text-ink"
-                    >
-                      <IconFolder size={14} />
-                    </a>
-                  ) : null}
-                </div>
+        <Paged
+          items={filtered}
+          noun="properties"
+          resetKey={[view, query, companyId, clientId, startMonth, projectStatus, drive].join("|")}
+        >
+          {(rows) => (
+            <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rows.map((p) => {
+                const company = companyById(p.companyId);
+                const contacts = contactNames(p, clientById);
+                const open = p.configs.filter((c) => c.status === "Open").length;
+                return (
+                  <Card key={p.id} className="flex flex-col p-4">
+                    <div className="flex items-start gap-2.5">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
+                        <IconProperty size={17} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          onClick={() => setOpenId(p.id)}
+                          className="block max-w-full truncate text-left text-[14px] font-semibold text-ink hover:text-brand-bright"
+                        >
+                          {p.name}
+                        </button>
+                        <p className="truncate text-[11px] text-ink-faint">
+                          {company?.name ?? "Unknown company"}
+                        </p>
+                      </div>
+                      {p.driveFolderId ? (
+                        <a
+                          href={p.driveFolderUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Open the Drive folder"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-muted hover:text-ink"
+                        >
+                          <IconFolder size={14} />
+                        </a>
+                      ) : null}
+                    </div>
 
-                {canSeeClients(currentUser!) ? (
-                  <p
-                    className="mt-3 flex items-center gap-1.5 text-[12px] text-ink-muted"
-                    title={contacts.join(", ")}
-                  >
-                    <IconContact size={13} className="shrink-0" />
-                    <span className="truncate">
-                      {contacts.length ? contacts.join(", ") : "No client linked"}
-                    </span>
-                  </p>
-                ) : null}
-
-                {p.configs.length ? (
-                  <ul className="mt-2.5 flex flex-wrap gap-1.5">
-                    {p.configs.slice(0, 4).map((c) => (
-                      <Badge key={c.id} className={CONFIG_STATUS_STYLE[c.status]}>
-                        {c.config}
-                      </Badge>
-                    ))}
-                    {p.configs.length > 4 ? (
-                      <Badge>+{p.configs.length - 4} more</Badge>
-                    ) : null}
-                  </ul>
-                ) : (
-                  <p className="mt-2.5 text-[12px] text-ink-faint">No unit mix entered.</p>
-                )}
-
-                {/* Opening it grows this card only: the grid aligns cards to the top. */}
-                <div className="mt-3 border-t border-line-soft pt-3">
-                  <PropertyWorkToggle
-                    propertyId={p.id}
-                    onlyUninvoiced={notInvoicedView}
-                    projectFilter={projectFilter}
-                  />
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
-                  <Badge>{open} open</Badge>
-                  {p.maharera ? <Badge>RERA {p.maharera}</Badge> : null}
-                  <div className="ml-auto flex gap-1">
-                    {mayManage ? (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditing(p);
-                          setFormOpen(true);
-                        }}
+                    {canSeeClients(currentUser!) ? (
+                      <p
+                        className="mt-3 flex items-center gap-1.5 text-[12px] text-ink-muted"
+                        title={contacts.join(", ")}
                       >
-                        <IconEdit size={13} />
-                      </Button>
+                        <IconContact size={13} className="shrink-0" />
+                        <span className="truncate">
+                          {contacts.length ? contacts.join(", ") : "No client linked"}
+                        </span>
+                      </p>
                     ) : null}
-                    {canDeleteCrm(user) ? (
-                      <Button size="sm" variant="danger" onClick={() => setDeleting(p)}>
-                        <IconTrash size={13} />
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+
+                    {p.configs.length ? (
+                      <ul className="mt-2.5 flex flex-wrap gap-1.5">
+                        {p.configs.slice(0, 4).map((c) => (
+                          <Badge key={c.id} className={CONFIG_STATUS_STYLE[c.status]}>
+                            {c.config}
+                          </Badge>
+                        ))}
+                        {p.configs.length > 4 ? (
+                          <Badge>+{p.configs.length - 4} more</Badge>
+                        ) : null}
+                      </ul>
+                    ) : (
+                      <p className="mt-2.5 text-[12px] text-ink-faint">No unit mix entered.</p>
+                    )}
+
+                    {/* Opening it grows this card only: the grid aligns cards to the top. */}
+                    <div className="mt-3 border-t border-line-soft pt-3">
+                      <PropertyWorkToggle
+                        propertyId={p.id}
+                        onlyUninvoiced={notInvoicedView}
+                        projectFilter={projectFilter}
+                      />
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
+                      <Badge>{open} open</Badge>
+                      {p.maharera ? <Badge>RERA {p.maharera}</Badge> : null}
+                      <div className="ml-auto flex gap-1">
+                        {mayManage ? (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setEditing(p);
+                              setFormOpen(true);
+                            }}
+                          >
+                            <IconEdit size={13} />
+                          </Button>
+                        ) : null}
+                        {canDeleteCrm(user) ? (
+                          <Button size="sm" variant="danger" onClick={() => setDeleting(p)}>
+                            <IconTrash size={13} />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </Paged>
       )}
 
       {formOpen ? (
@@ -785,7 +805,7 @@ function PropertyDrawer({
  * thread they could not open on the project itself.
  */
 function PropertyProjectsLog({ propertyId }: { propertyId: string }) {
-  const { db } = useStore();
+  const { db, watchCollab } = useStore();
   const [openIds, setOpenIds] = useState<string[]>([]);
 
   const projects = useMemo(
@@ -794,6 +814,13 @@ function PropertyProjectsLog({ propertyId }: { propertyId: string }) {
         .filter((p) => p.propertyId === propertyId)
         .sort((a, b) => b.startDate.localeCompare(a.startDate)),
     [db.projects, propertyId],
+  );
+
+  // The counts beside each project; comments are only read for records on screen.
+  const projectIds = projects.map((p) => p.id).join(",");
+  useEffect(
+    () => watchCollab(projectIds ? projectIds.split(",") : []),
+    [watchCollab, projectIds],
   );
 
   const counts = useMemo(() => {

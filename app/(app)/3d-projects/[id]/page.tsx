@@ -27,6 +27,7 @@ import {
   IconTasks,
 } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -337,21 +338,30 @@ export default function ThreeDProjectPage({ params }: PageProps<"/3d-projects/[i
           ) : null}
 
           <div className="flex flex-col gap-3">
-            {shownTree.map(({ group, subGroups }) => (
-              <TaskGroupCard
-                key={group.id}
-                group={group}
-                subGroups={subGroups}
-                project={project}
-                allTasks={projectTasks}
-                shownTaskIds={filtering ? shownTaskIds : undefined}
-                onOpenTask={setOpenTaskId}
-                onAddTask={mayAddTask ? (subGroupId) => setAddingTaskTo(subGroupId) : undefined}
-                onAddSubGroup={mayManage ? () => setAddingSubGroupTo(group) : undefined}
-                onEdit={mayManage ? setEditing : undefined}
-                onDelete={mayManage ? setDeleting : undefined}
-              />
-            ))}
+            <Paged
+              items={shownTree}
+              noun="groups"
+              resetKey={JSON.stringify(filters)}
+              className="gap-3 empty:hidden"
+            >
+              {(rows) =>
+                rows.map(({ group, subGroups }) => (
+                  <TaskGroupCard
+                    key={group.id}
+                    group={group}
+                    subGroups={subGroups}
+                    project={project}
+                    allTasks={projectTasks}
+                    shownTaskIds={filtering ? shownTaskIds : undefined}
+                    onOpenTask={setOpenTaskId}
+                    onAddTask={mayAddTask ? (subGroupId) => setAddingTaskTo(subGroupId) : undefined}
+                    onAddSubGroup={mayManage ? () => setAddingSubGroupTo(group) : undefined}
+                    onEdit={mayManage ? setEditing : undefined}
+                    onDelete={mayManage ? setDeleting : undefined}
+                  />
+                ))
+              }
+            </Paged>
             {showUngrouped ? (
               <TaskGroupCard
                 group={null}

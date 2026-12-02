@@ -25,6 +25,7 @@ import {
   IconWarning,
 } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Avatar,
   Badge,
@@ -259,25 +260,29 @@ export function ShortsTab({
           />
         </Card>
       ) : (
-        <Card className="px-4 py-5">
-          <ol aria-label="Shorts">
-            {shownShorts.map((short, i) => (
-              <ShortStep
-                key={short.id}
-                short={short}
-                planFrames={plan.frames}
-                last={i === shownShorts.length - 1}
-                shownCamIds={shownCamIds}
-                groups={groups}
-                tasks={tasks}
-                onOpenTask={onOpenTask}
-                onAddCam={mayManage ? () => setAddingCamTo(short) : undefined}
-                onEdit={mayManage ? () => setEditingShort(short) : undefined}
-                onDelete={mayManage ? () => setDeleting(short) : undefined}
-              />
-            ))}
-          </ol>
-        </Card>
+        <Paged items={shownShorts} noun="shorts" resetKey={JSON.stringify(filters)}>
+          {(rows) => (
+            <Card className="px-4 py-5">
+              <ol aria-label="Shorts">
+                {rows.map((short, i) => (
+                  <ShortStep
+                    key={short.id}
+                    short={short}
+                    planFrames={plan.frames}
+                    last={i === rows.length - 1}
+                    shownCamIds={shownCamIds}
+                    groups={groups}
+                    tasks={tasks}
+                    onOpenTask={onOpenTask}
+                    onAddCam={mayManage ? () => setAddingCamTo(short) : undefined}
+                    onEdit={mayManage ? () => setEditingShort(short) : undefined}
+                    onDelete={mayManage ? () => setDeleting(short) : undefined}
+                  />
+                ))}
+              </ol>
+            </Card>
+          )}
+        </Paged>
       )}
 
       {modals}

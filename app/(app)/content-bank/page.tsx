@@ -23,6 +23,7 @@ import {
   IconTrash,
 } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { Paged, groupsOnPage } from "@/components/ui/paged";
 import {
   Button,
   Card,
@@ -44,6 +45,7 @@ import {
   canViewClientsModule,
 } from "@/lib/permissions";
 import { formatMonth } from "@/lib/calendar";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore } from "@/lib/store";
 import {
   CONTENT_BILLING_TYPES,
@@ -114,6 +116,14 @@ interface PieceGroup {
 }
 
 export default function ContentBankPage() {
+  return (
+    <ScopeGate scopes={["content"]}>
+      <ContentBankScreen />
+    </ScopeGate>
+  );
+}
+
+function ContentBankScreen() {
   const { db, currentUser, deleteContentEntry, companyById, propertyById, clientById } =
     useStore();
   const user = currentUser!;
@@ -648,79 +658,90 @@ export default function ContentBankPage() {
           />
         </Card>
       ) : (
-        <div className="flex flex-col gap-7">
-          {groups.map((g) => (
-            <section key={g.id}>
-              <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-line-soft pb-2">
-                <span className="shrink-0 text-ink-muted">{g.icon}</span>
-                {g.href ? (
-                  <Link
-                    href={g.href}
-                    className="truncate text-[14px] font-semibold text-ink hover:text-brand-bright"
-                  >
-                    {g.title}
-                  </Link>
-                ) : (
-                  <span
-                    className={cx(
-                      "truncate text-[14px] font-semibold",
-                      g.id === "__unset__" ? "text-ink-faint" : "text-ink",
+        <Paged
+          items={groups.flatMap((g) => g.entries)}
+          noun="pieces"
+          resetKey={[
+            scope, query, type, forMonth, projectId, assigneeId, writerId,
+            stage, billing, placement, progress, sort, groupBy,
+          ].join("|")}
+        >
+          {(page) => (
+            <div className="flex flex-col gap-7">
+              {groupsOnPage(groups, (g) => g.entries, page).map(({ group: g, rows }) => (
+                <section key={g.id}>
+                  <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-line-soft pb-2">
+                    <span className="shrink-0 text-ink-muted">{g.icon}</span>
+                    {g.href ? (
+                      <Link
+                        href={g.href}
+                        className="truncate text-[14px] font-semibold text-ink hover:text-brand-bright"
+                      >
+                        {g.title}
+                      </Link>
+                    ) : (
+                      <span
+                        className={cx(
+                          "truncate text-[14px] font-semibold",
+                          g.id === "__unset__" ? "text-ink-faint" : "text-ink",
+                        )}
+                      >
+                        {g.title}
+                      </span>
                     )}
-                  >
-                    {g.title}
-                  </span>
-                )}
-                {g.subtitle ? (
-                  <span className="truncate text-[11px] text-ink-faint">{g.subtitle}</span>
-                ) : null}
-                {groupBy === "project" && g.id !== "__unset__" ? (
-                  <Button size="sm" onClick={() => setCalendarFor(g.id)}>
-                    <IconCalendar size={13} /> Calendar
-                  </Button>
-                ) : null}
-                <span className="ml-auto shrink-0 text-[11px] text-ink-faint">
-                  {g.entries.length} {g.entries.length === 1 ? "piece" : "pieces"}
-                </span>
-              </div>
+                    {g.subtitle ? (
+                      <span className="truncate text-[11px] text-ink-faint">{g.subtitle}</span>
+                    ) : null}
+                    {groupBy === "project" && g.id !== "__unset__" ? (
+                      <Button size="sm" onClick={() => setCalendarFor(g.id)}>
+                        <IconCalendar size={13} /> Calendar
+                      </Button>
+                    ) : null}
+                    <span className="ml-auto shrink-0 text-[11px] text-ink-faint">
+                      {g.entries.length} {g.entries.length === 1 ? "piece" : "pieces"}
+                    </span>
+                  </div>
 
-              <Card className="overflow-hidden">
-                <ContentTableHeader />
-                {g.entries.map((e) => (
-                  <ContentCard
-                    key={e.id}
-                    entry={e}
-                    // Under a project heading the card's second line is better
-                    // spent on who the piece is waiting on; otherwise it names
-                    // the project.
-                    showProject={groupBy !== "project"}
-                    showJourney={showPipeline}
-                    onOpen={() => setOpenId(e.id)}
-                    actions={
-                      <>
-                        {canEditContentEntry(user, e) ? (
-                          <Button
-                            size="sm"
-                            onClick={() => {
-                              setEditing(e);
-                              setComposing(true);
-                            }}
-                          >
-                            <IconEdit size={13} />
-                          </Button>
-                        ) : null}
-                        {canDeleteContentEntry(user, e) ? (
-                          <Button size="sm" variant="danger" onClick={() => setDeleting(e)}>
-                            <IconTrash size={13} />
-                          </Button>
-                        ) : null}
-                      </>
-                    }
-                  />
-                ))}
-              </Card>
-            </section>
-          ))}
-        </div>
+                  <Card className="overflow-hidden">
+                    <ContentTableHeader />
+                    {rows.map((e) => (
+                      <ContentCard
+                        key={e.id}
+                        entry={e}
+                        // Under a project heading the card's second line is better
+                        // spent on who the piece is waiting on; otherwise it names
+                        // the project.
+                        showProject={groupBy !== "project"}
+                        showJourney={showPipeline}
+                        onOpen={() => setOpenId(e.id)}
+                        actions={
+                          <>
+                            {canEditContentEntry(user, e) ? (
+                              <Button
+                                size="sm"
+                                onClick={() => {
+                                  setEditing(e);
+                                  setComposing(true);
+                                }}
+                              >
+                                <IconEdit size={13} />
+                              </Button>
+                            ) : null}
+                            {canDeleteContentEntry(user, e) ? (
+                              <Button size="sm" variant="danger" onClick={() => setDeleting(e)}>
+                                <IconTrash size={13} />
+                              </Button>
+                            ) : null}
+                          </>
+                        }
+                      />
+                    ))}
+                  </Card>
+                </section>
+              ))}
+            </div>
+          )}
+        </Paged>
       )}
 
       {composing ? (

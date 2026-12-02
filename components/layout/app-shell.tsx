@@ -494,7 +494,8 @@ function NotificationBell({ user }: { user: User }) {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [db.notifications, user.id],
   );
-  const unread = mine.filter((n) => !n.read).length;
+  // All of them, not only the newest ones held here.
+  const unread = db.unreadNotifications;
 
   useEffect(() => {
     if (!open) return;
@@ -544,7 +545,7 @@ function NotificationBell({ user }: { user: User }) {
                 <button
                   key={n.id}
                   onClick={() => {
-                    markNotificationRead(n.id);
+                    markNotificationRead(n);
                     setOpen(false);
                     router.push(n.href);
                   }}

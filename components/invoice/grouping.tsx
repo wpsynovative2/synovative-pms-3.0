@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { LEVEL_STYLE } from "@/components/three-d/task-group-card";
 import { IconCheck, IconChevronDown, IconChevronRight } from "@/components/ui/icons";
+import { Paged } from "@/components/ui/paged";
 import { Popover } from "@/components/ui/popover";
 import { Button, CONTROL_ACTIVE, Card, ProgressBar, Select, cx } from "@/components/ui/primitives";
 import {
@@ -110,18 +111,24 @@ const GROUP_LEVEL_LABEL: Record<InvoiceGroupKey, string> = {
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-/** Every group of a grouped list, each opening onto `children(group)`. */
+/**
+ * Every group of a grouped list, each opening onto `children(rows)`. The groups
+ * are paged, and so are the entries inside each.
+ */
 export function InvoiceGroups<T extends Invoice>({
   groups,
   grouping,
   entry = "invoice",
+  resetKey = "",
   children,
 }: {
   groups: InvoiceGroup<T>[];
   grouping: InvoiceGrouping;
+  /** The filters in force: a change starts again from the first page. */
+  resetKey?: string;
   /** What each entry is. Calls carry their invoice, so one can come up twice. */
   entry?: "invoice" | "call";
-  children: (group: InvoiceGroup<T>) => React.ReactNode;
+  children: (rows: T[]) => React.ReactNode;
 }) {
   const { by } = grouping;
   if (!by) return null;
@@ -135,18 +142,34 @@ export function InvoiceGroups<T extends Invoice>({
           Collapse all
         </Button>
       </div>
-      {groups.map((g) => (
-        <InvoiceGroupCard
-          key={g.key}
-          group={g}
-          groupBy={by}
-          entry={entry}
-          open={grouping.open.has(g.key)}
-          onToggle={() => grouping.toggle(g.key)}
-        >
-          {children(g)}
-        </InvoiceGroupCard>
-      ))}
+      <Paged
+        items={groups}
+        noun="groups"
+        resetKey={`${resetKey}|${by}|${grouping.statuses.join()}`}
+        className="gap-2.5"
+      >
+        {(shown) =>
+          shown.map((g) => (
+            <InvoiceGroupCard
+              key={g.key}
+              group={g}
+              groupBy={by}
+              entry={entry}
+              open={grouping.open.has(g.key)}
+              onToggle={() => grouping.toggle(g.key)}
+            >
+              <Paged
+                items={g.invoices}
+                noun={entry === "call" ? "calls" : "invoices"}
+                resetKey={resetKey}
+                pagerClassName="px-4 pb-3"
+              >
+                {children}
+              </Paged>
+            </InvoiceGroupCard>
+          ))
+        }
+      </Paged>
     </div>
   );
 }

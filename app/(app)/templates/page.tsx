@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/icons";
 import { PieceTypesPicker, pieceTypes } from "@/components/content/piece-types";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -31,6 +32,7 @@ import {
   PRIORITIES,
 } from "@/lib/master-data";
 import { canManageTemplates } from "@/lib/permissions";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore } from "@/lib/store";
 import type {
   Priority,
@@ -44,6 +46,14 @@ type TabId = "project" | "task";
 
 /** §13 — reusable project scaffolds and standalone task templates. */
 export default function TemplatesPage() {
+  return (
+    <ScopeGate scopes={["templates"]}>
+      <TemplatesScreen />
+    </ScopeGate>
+  );
+}
+
+function TemplatesScreen() {
   const {
     db,
     currentUser,
@@ -141,112 +151,116 @@ export default function TemplatesPage() {
             />
           </Card>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {db.projectTemplates.map((t) => (
-              <Card key={t.id} className="p-4">
-                <div className="flex items-start gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-[14px] font-semibold text-ink">{t.name}</h3>
-                    <RichText
-                      html={t.description}
-                      className="mt-0.5 text-[11px] text-ink-faint"
-                    />
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setCopying(false);
-                        setEditingProject(t);
-                        setProjectFormOpen(true);
-                      }}
-                    >
-                      <IconEdit size={13} />
-                    </Button>
-                    <Button
-                      size="sm"
-                      title="Duplicate this template"
-                      aria-label={`Duplicate ${t.name}`}
-                      onClick={() => {
-                        setCopying(true);
-                        setEditingProject(copyProjectTemplate(t));
-                        setProjectFormOpen(true);
-                      }}
-                    >
-                      <IconCopy size={13} />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() =>
-                        setDeleting({ kind: "project", id: t.id, name: t.name })
-                      }
-                    >
-                      <IconTrash size={13} />
-                    </Button>
-                  </div>
-                </div>
+          <Paged items={db.projectTemplates} noun="templates">
+            {(rows) => (
+              <div className="grid gap-4 md:grid-cols-2">
+                {rows.map((t) => (
+                  <Card key={t.id} className="p-4">
+                    <div className="flex items-start gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-[14px] font-semibold text-ink">{t.name}</h3>
+                        <RichText
+                          html={t.description}
+                          className="mt-0.5 text-[11px] text-ink-faint"
+                        />
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setCopying(false);
+                            setEditingProject(t);
+                            setProjectFormOpen(true);
+                          }}
+                        >
+                          <IconEdit size={13} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          title="Duplicate this template"
+                          aria-label={`Duplicate ${t.name}`}
+                          onClick={() => {
+                            setCopying(true);
+                            setEditingProject(copyProjectTemplate(t));
+                            setProjectFormOpen(true);
+                          }}
+                        >
+                          <IconCopy size={13} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() =>
+                            setDeleting({ kind: "project", id: t.id, name: t.name })
+                          }
+                        >
+                          <IconTrash size={13} />
+                        </Button>
+                      </div>
+                    </div>
 
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  <Badge>{t.priority}</Badge>
-                  <Badge>{t.durationDays} days</Badge>
-                  <Badge>
-                    {t.tasks.length} task{t.tasks.length === 1 ? "" : "s"}
-                  </Badge>
-                  <Badge>
-                    {/* Rounded: 0.1h steps add up to 14.799999999999999 in floating point. */}
-                    {Math.round(t.tasks.reduce((s, x) => s + x.estimatedHours, 0) * 100) / 100}h estimated
-                  </Badge>
-                </div>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <Badge>{t.priority}</Badge>
+                      <Badge>{t.durationDays} days</Badge>
+                      <Badge>
+                        {t.tasks.length} task{t.tasks.length === 1 ? "" : "s"}
+                      </Badge>
+                      <Badge>
+                        {/* Rounded: 0.1h steps add up to 14.799999999999999 in floating point. */}
+                        {Math.round(t.tasks.reduce((s, x) => s + x.estimatedHours, 0) * 100) / 100}h estimated
+                      </Badge>
+                    </div>
 
-                <div className="mt-3 flex flex-wrap gap-1">
-                  {t.services.slice(0, 4).map((s) => (
-                    <span
-                      key={s}
-                      className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-muted"
-                    >
-                      {s}
-                    </span>
-                  ))}
-                  {t.services.length > 4 ? (
-                    <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-faint">
-                      +{t.services.length - 4}
-                    </span>
-                  ) : null}
-                </div>
+                    <div className="mt-3 flex flex-wrap gap-1">
+                      {t.services.slice(0, 4).map((s) => (
+                        <span
+                          key={s}
+                          className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-muted"
+                        >
+                          {s}
+                        </span>
+                      ))}
+                      {t.services.length > 4 ? (
+                        <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-faint">
+                          +{t.services.length - 4}
+                        </span>
+                      ) : null}
+                    </div>
 
-                {t.tasks.length ? (
-                  <ol className="mt-4 space-y-1 border-t border-line-soft pt-3">
-                    {t.tasks.map((item, i) => (
-                      <li key={item.id} className="flex items-center gap-2 text-[11px]">
-                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-surface-3 text-[9px] text-ink-faint">
-                          {i + 1}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-ink-muted">
-                          {item.title}
-                        </span>
-                        {item.kind === "content" ? (
-                          <span className="shrink-0 text-brand-ink">
-                            {item.contentCount} piece{item.contentCount === 1 ? "" : "s"}
-                          </span>
-                        ) : null}
-                        <span className="shrink-0 text-ink-faint">
-                          d{item.startOffsetDays}–{item.startOffsetDays + item.durationDays}
-                        </span>
-                        <span className="shrink-0 font-mono text-ink-faint">
-                          {item.estimatedHours}h
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p className="mt-4 border-t border-line-soft pt-3 text-[11px] text-ink-faint">
-                    No tasks — this template only pre-fills the project form.
-                  </p>
-                )}
-              </Card>
-            ))}
-          </div>
+                    {t.tasks.length ? (
+                      <ol className="mt-4 space-y-1 border-t border-line-soft pt-3">
+                        {t.tasks.map((item, i) => (
+                          <li key={item.id} className="flex items-center gap-2 text-[11px]">
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-surface-3 text-[9px] text-ink-faint">
+                              {i + 1}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-ink-muted">
+                              {item.title}
+                            </span>
+                            {item.kind === "content" ? (
+                              <span className="shrink-0 text-brand-ink">
+                                {item.contentCount} piece{item.contentCount === 1 ? "" : "s"}
+                              </span>
+                            ) : null}
+                            <span className="shrink-0 text-ink-faint">
+                              d{item.startOffsetDays}–{item.startOffsetDays + item.durationDays}
+                            </span>
+                            <span className="shrink-0 font-mono text-ink-faint">
+                              {item.estimatedHours}h
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="mt-4 border-t border-line-soft pt-3 text-[11px] text-ink-faint">
+                        No tasks — this template only pre-fills the project form.
+                      </p>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            )}
+          </Paged>
         )
       ) : db.taskTemplates.length === 0 ? (
         <Card>
@@ -257,64 +271,68 @@ export default function TemplatesPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {db.taskTemplates.map((t) => (
-            <Card key={t.id} className="p-4">
-              <div className="flex items-start gap-2.5">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-[13px] font-semibold text-ink">{t.title}</h3>
-                  <p className="mt-0.5 text-[11px] text-ink-faint">{t.department}</p>
-                </div>
-                <div className="flex shrink-0 gap-1">
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setCopying(false);
-                      setEditingTask(t);
-                      setTaskFormOpen(true);
-                    }}
-                  >
-                    <IconEdit size={13} />
-                  </Button>
-                  <Button
-                    size="sm"
-                    title="Duplicate this template"
-                    aria-label={`Duplicate ${t.title}`}
-                    onClick={() => {
-                      setCopying(true);
-                      setEditingTask({
-                        ...t,
-                        id: crypto.randomUUID(),
-                        title: `${t.title} (copy)`,
-                        createdAt: new Date().toISOString(),
-                      });
-                      setTaskFormOpen(true);
-                    }}
-                  >
-                    <IconCopy size={13} />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => setDeleting({ kind: "task", id: t.id, name: t.title })}
-                  >
-                    <IconTrash size={13} />
-                  </Button>
-                </div>
-              </div>
+        <Paged items={db.taskTemplates} noun="templates">
+          {(rows) => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rows.map((t) => (
+                <Card key={t.id} className="p-4">
+                  <div className="flex items-start gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-[13px] font-semibold text-ink">{t.title}</h3>
+                      <p className="mt-0.5 text-[11px] text-ink-faint">{t.department}</p>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setCopying(false);
+                          setEditingTask(t);
+                          setTaskFormOpen(true);
+                        }}
+                      >
+                        <IconEdit size={13} />
+                      </Button>
+                      <Button
+                        size="sm"
+                        title="Duplicate this template"
+                        aria-label={`Duplicate ${t.title}`}
+                        onClick={() => {
+                          setCopying(true);
+                          setEditingTask({
+                            ...t,
+                            id: crypto.randomUUID(),
+                            title: `${t.title} (copy)`,
+                            createdAt: new Date().toISOString(),
+                          });
+                          setTaskFormOpen(true);
+                        }}
+                      >
+                        <IconCopy size={13} />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => setDeleting({ kind: "task", id: t.id, name: t.title })}
+                      >
+                        <IconTrash size={13} />
+                      </Button>
+                    </div>
+                  </div>
 
-              <RichText html={t.description} className="mt-2.5 text-[11px]" />
+                  <RichText html={t.description} className="mt-2.5 text-[11px]" />
 
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <Badge>{t.priority}</Badge>
-                <Badge>{t.estimatedHours}h</Badge>
-                {t.tags.map((tag) => (
-                  <Badge key={tag}>#{tag}</Badge>
-                ))}
-              </div>
-            </Card>
-          ))}
-        </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <Badge>{t.priority}</Badge>
+                    <Badge>{t.estimatedHours}h</Badge>
+                    {t.tags.map((tag) => (
+                      <Badge key={tag}>#{tag}</Badge>
+                    ))}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </Paged>
       )}
 
       {projectFormOpen ? (

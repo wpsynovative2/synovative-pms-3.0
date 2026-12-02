@@ -47,6 +47,7 @@ import {
   IconWallet,
 } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Avatar,
   Badge,
@@ -677,6 +678,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           <TaskListCard
             tasks={filteredTasks}
             onOpen={setOpenTaskId}
+            resetKey={`${taskScope}|${JSON.stringify(filters)}`}
             showProject={false}
             emptyTitle={tasks.length === 0 ? "No tasks yet" : "No tasks match these filters"}
             emptyBody={
@@ -698,57 +700,63 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           {tasks.length === 0 ? (
             <EmptyState icon={<IconClock size={28} />} title="Nothing logged yet" />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[36rem] text-left text-[12px]">
-                <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">Task</th>
-                    <th className="px-4 py-2.5 font-medium">Assignee</th>
-                    <th className="px-4 py-2.5 font-medium">Estimated</th>
-                    <th className="px-4 py-2.5 font-medium">Actual</th>
-                    <th className="px-4 py-2.5 font-medium">Variance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...tasks]
-                    .sort((a, b) => taskElapsedMs(b) - taskElapsedMs(a))
-                    .map((t) => {
-                      const ms = taskElapsedMs(t);
-                      const actual = ms / 3_600_000;
-                      const variance = actual - t.estimatedHours;
-                      return (
-                        <tr
-                          key={t.id}
-                          className="cursor-pointer border-t border-line-soft hover:bg-surface-2"
-                          onClick={() => setOpenTaskId(t.id)}
-                        >
-                          <td className="max-w-72 truncate px-4 py-2.5 text-ink">
-                            {t.title}
-                          </td>
-                          <td className="px-4 py-2.5 text-ink-muted">
-                            {userById(t.assigneeId)?.fullName ?? "—"}
-                          </td>
-                          <td className="px-4 py-2.5 text-ink-muted">
-                            {t.estimatedHours}h
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-ink">
-                            {formatDuration(ms)}
-                          </td>
-                          <td
-                            className={cx(
-                              "px-4 py-2.5 font-mono",
-                              variance > 0 ? "text-st-rejected" : "text-st-approved",
-                            )}
-                          >
-                            {variance > 0 ? "+" : ""}
-                            {Math.round(variance * 10) / 10}h
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
+            <Paged
+              items={[...tasks].sort((a, b) => taskElapsedMs(b) - taskElapsedMs(a))}
+              noun="tasks"
+              pagerClassName="px-4 pb-3"
+            >
+              {(rows) => (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[36rem] text-left text-[12px]">
+                    <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">Task</th>
+                        <th className="px-4 py-2.5 font-medium">Assignee</th>
+                        <th className="px-4 py-2.5 font-medium">Estimated</th>
+                        <th className="px-4 py-2.5 font-medium">Actual</th>
+                        <th className="px-4 py-2.5 font-medium">Variance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((t) => {
+                          const ms = taskElapsedMs(t);
+                          const actual = ms / 3_600_000;
+                          const variance = actual - t.estimatedHours;
+                          return (
+                            <tr
+                              key={t.id}
+                              className="cursor-pointer border-t border-line-soft hover:bg-surface-2"
+                              onClick={() => setOpenTaskId(t.id)}
+                            >
+                              <td className="max-w-72 truncate px-4 py-2.5 text-ink">
+                                {t.title}
+                              </td>
+                              <td className="px-4 py-2.5 text-ink-muted">
+                                {userById(t.assigneeId)?.fullName ?? "—"}
+                              </td>
+                              <td className="px-4 py-2.5 text-ink-muted">
+                                {t.estimatedHours}h
+                              </td>
+                              <td className="px-4 py-2.5 font-mono text-ink">
+                                {formatDuration(ms)}
+                              </td>
+                              <td
+                                className={cx(
+                                  "px-4 py-2.5 font-mono",
+                                  variance > 0 ? "text-st-rejected" : "text-st-approved",
+                                )}
+                              >
+                                {variance > 0 ? "+" : ""}
+                                {Math.round(variance * 10) / 10}h
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Paged>
           )}
         </Card>
       ) : null}
@@ -807,69 +815,73 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                 }
               />
             ) : (
-              <ul className="divide-y divide-line-soft">
-                {expenses.map((e) => {
-                  const vendor = vendorById(e.vendorId);
-                  const reviewer = e.reviewedBy ? userById(e.reviewedBy) : null;
-                  return (
-                    <li key={e.id} className="px-4 py-3.5">
-                      <div className="flex flex-wrap items-start gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[13px] font-medium text-ink">
-                              {e.description}
+              <Paged items={expenses} noun="expenses" pagerClassName="px-4 pb-3">
+                {(rows) => (
+                  <ul className="divide-y divide-line-soft">
+                    {rows.map((e) => {
+                      const vendor = vendorById(e.vendorId);
+                      const reviewer = e.reviewedBy ? userById(e.reviewedBy) : null;
+                      return (
+                        <li key={e.id} className="px-4 py-3.5">
+                          <div className="flex flex-wrap items-start gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[13px] font-medium text-ink">
+                                  {e.description}
+                                </span>
+                                <Badge className={EXPENSE_STATUS_STYLE[e.status]}>
+                                  {e.status}
+                                </Badge>
+                              </div>
+                              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ink-faint">
+                                <span>{vendor?.name ?? "Unknown vendor"}</span>
+                                <span>{formatDate(e.expenseDate)}</span>
+                                {e.attachmentName ? (
+                                  <AttachmentLink name={e.attachmentName} url={e.attachmentUrl} />
+                                ) : null}
+                                {reviewer && e.reviewedAt ? (
+                                  <span>
+                                    {e.status} by {reviewer.fullName} on{" "}
+                                    {formatDate(e.reviewedAt.slice(0, 10))}
+                                  </span>
+                                ) : null}
+                              </div>
+                              {e.financeRemarks ? (
+                                <p className="mt-2 rounded-lg border border-st-rejected/25 bg-st-rejected/10 px-2.5 py-1.5 text-[11px] text-st-rejected">
+                                  {e.financeRemarks}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <span className="shrink-0 font-mono text-[14px] text-ink">
+                              {formatINR(e.amount)}
                             </span>
-                            <Badge className={EXPENSE_STATUS_STYLE[e.status]}>
-                              {e.status}
-                            </Badge>
-                          </div>
-                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ink-faint">
-                            <span>{vendor?.name ?? "Unknown vendor"}</span>
-                            <span>{formatDate(e.expenseDate)}</span>
-                            {e.attachmentName ? (
-                              <AttachmentLink name={e.attachmentName} url={e.attachmentUrl} />
-                            ) : null}
-                            {reviewer && e.reviewedAt ? (
-                              <span>
-                                {e.status} by {reviewer.fullName} on{" "}
-                                {formatDate(e.reviewedAt.slice(0, 10))}
-                              </span>
-                            ) : null}
-                          </div>
-                          {e.financeRemarks ? (
-                            <p className="mt-2 rounded-lg border border-st-rejected/25 bg-st-rejected/10 px-2.5 py-1.5 text-[11px] text-st-rejected">
-                              {e.financeRemarks}
-                            </p>
-                          ) : null}
-                        </div>
 
-                        <span className="shrink-0 font-mono text-[14px] text-ink">
-                          {formatINR(e.amount)}
-                        </span>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {mayReviewExpense && e.status === "Pending" ? (
-                            <Button size="sm" variant="primary" onClick={() => setReviewingExpense(e)}>
-                              Verify
-                            </Button>
-                          ) : null}
-                          {mayAddExpense && e.status === "Pending" ? (
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                setEditingExpense(e);
-                                setExpenseFormOpen(true);
-                              }}
-                            >
-                              <IconEdit size={13} />
-                            </Button>
-                          ) : null}
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {mayReviewExpense && e.status === "Pending" ? (
+                                <Button size="sm" variant="primary" onClick={() => setReviewingExpense(e)}>
+                                  Verify
+                                </Button>
+                              ) : null}
+                              {mayAddExpense && e.status === "Pending" ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditingExpense(e);
+                                    setExpenseFormOpen(true);
+                                  }}
+                                >
+                                  <IconEdit size={13} />
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Paged>
             )}
           </Card>
         </div>
@@ -960,13 +972,17 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                 body="Pieces filed against this project's tasks appear here."
               />
             ) : (
-              <ul className="grid gap-2 md:grid-cols-2">
-                {content.map((entry) => (
-                  <li key={entry.id}>
-                    <ContentLinkRow entry={entry} onOpen={() => setOpenContentId(entry.id)} />
-                  </li>
-                ))}
-              </ul>
+              <Paged items={content} noun="pieces">
+                {(rows) => (
+                  <ul className="grid gap-2 md:grid-cols-2">
+                    {rows.map((entry) => (
+                      <li key={entry.id}>
+                        <ContentLinkRow entry={entry} onOpen={() => setOpenContentId(entry.id)} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Paged>
             )}
           </div>
         </Card>

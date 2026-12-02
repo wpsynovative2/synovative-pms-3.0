@@ -19,6 +19,7 @@ import {
 import { workloadRows } from "@/lib/analytics";
 import { addDays, todayISO } from "@/lib/calendar";
 import { canViewWorkload, scopedDepartments } from "@/lib/permissions";
+import { Paged } from "@/components/ui/paged";
 import { useStore } from "@/lib/store";
 import { formatHours } from "@/lib/time";
 
@@ -189,125 +190,129 @@ export default function WorkloadPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {rows.map((r) => (
-            <Card
-              key={r.user.id}
-              className={cx("p-4", r.overAllocated && "border-st-rejected/40")}
-            >
-              <div className="flex items-start gap-3">
-                <Avatar name={r.user.fullName} size={36} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-semibold text-ink">
-                    {r.user.fullName}
-                  </div>
-                  <div className="truncate text-[11px] text-ink-faint">
-                    {r.user.departments.join(" · ")}
-                  </div>
-                </div>
-                <Badge
-                  className={cx(
-                    r.openTasks.length === 0
-                      ? "border-line bg-surface-2 text-ink-faint"
-                      : "border-brand-bright/30 bg-brand/20 text-brand-ink",
-                  )}
+        <Paged items={rows} noun="people" resetKey={`${department}|${from}|${to}`}>
+          {(page) => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {page.map((r) => (
+                <Card
+                  key={r.user.id}
+                  className={cx("p-4", r.overAllocated && "border-st-rejected/40")}
                 >
-                  {r.openTasks.length} active
-                </Badge>
-              </div>
-
-              <div className="mt-4">
-                <div className="mb-1.5 flex items-baseline justify-between text-[11px]">
-                  <span className="text-ink-muted">
-                    {formatHours(r.allocatedHours)} of {formatHours(r.capacityHours)}{" "}
-                    capacity
-                  </span>
-                  <span
-                    className={cx(
-                      "font-mono",
-                      r.overAllocated ? "text-st-rejected" : "text-ink",
-                    )}
-                  >
-                    {r.utilisation}%
-                  </span>
-                </div>
-                <ProgressBar
-                  value={Math.min(100, r.utilisation)}
-                  barClassName={cx(
-                    r.overAllocated
-                      ? "bg-st-rejected"
-                      : r.utilisation > 80
-                        ? "bg-st-submitted"
-                        : "bg-st-approved",
-                  )}
-                />
-                {r.overAllocated ? (
-                  <p className="mt-1.5 inline-flex items-center gap-1.5 text-[10px] text-st-rejected">
-                    <IconWarning size={11} /> Over-allocated for this window
-                  </p>
-                ) : null}
-              </div>
-
-              <dl className="mt-4 grid grid-cols-4 gap-2 border-t border-line-soft pt-3 text-[11px]">
-                <div>
-                  <dt className="text-ink-faint">To do</dt>
-                  <dd className="mt-0.5 text-[14px] text-ink">{r.notStarted}</dd>
-                </div>
-                <div>
-                  <dt className="text-ink-faint">Active</dt>
-                  <dd className="mt-0.5 text-[14px] text-st-inprogress">{r.inProgress}</dd>
-                </div>
-                <div>
-                  <dt className="text-ink-faint">Review</dt>
-                  <dd className="mt-0.5 text-[14px] text-st-submitted">{r.submitted}</dd>
-                </div>
-                <div>
-                  <dt className="text-ink-faint">Done</dt>
-                  <dd className="mt-0.5 text-[14px] text-st-approved">{r.done}</dd>
-                </div>
-              </dl>
-
-              {r.overdue > 0 || r.dueThisWeek > 0 ? (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {r.overdue > 0 ? (
-                    <Badge className="border-st-rejected/40 bg-st-rejected/20 text-st-rejected">
-                      {r.overdue} overdue
+                  <div className="flex items-start gap-3">
+                    <Avatar name={r.user.fullName} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] font-semibold text-ink">
+                        {r.user.fullName}
+                      </div>
+                      <div className="truncate text-[11px] text-ink-faint">
+                        {r.user.departments.join(" · ")}
+                      </div>
+                    </div>
+                    <Badge
+                      className={cx(
+                        r.openTasks.length === 0
+                          ? "border-line bg-surface-2 text-ink-faint"
+                          : "border-brand-bright/30 bg-brand/20 text-brand-ink",
+                      )}
+                    >
+                      {r.openTasks.length} active
                     </Badge>
-                  ) : null}
-                  {r.dueThisWeek > 0 ? (
-                    <Badge className="border-st-submitted/30 bg-st-submitted/15 text-st-submitted">
-                      {r.dueThisWeek} due in window
-                    </Badge>
-                  ) : null}
-                </div>
-              ) : null}
+                  </div>
 
-              {r.openTasks.length ? (
-                <ul className="mt-3 space-y-1 border-t border-line-soft pt-3">
-                  {r.openTasks.slice(0, 4).map((t) => (
-                    <li key={t.id}>
-                      <button
-                        onClick={() => setOpenTaskId(t.id)}
-                        className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-surface-2"
+                  <div className="mt-4">
+                    <div className="mb-1.5 flex items-baseline justify-between text-[11px]">
+                      <span className="text-ink-muted">
+                        {formatHours(r.allocatedHours)} of {formatHours(r.capacityHours)}{" "}
+                        capacity
+                      </span>
+                      <span
+                        className={cx(
+                          "font-mono",
+                          r.overAllocated ? "text-st-rejected" : "text-ink",
+                        )}
                       >
-                        <span className="min-w-0 flex-1 truncate text-[11px] text-ink-muted">
-                          {t.title}
-                        </span>
-                        <DueDate task={t} />
-                        <StatusBadge status={t.status} task={t} />
-                      </button>
-                    </li>
-                  ))}
-                  {r.openTasks.length > 4 ? (
-                    <li className="px-1.5 pt-0.5 text-[10px] text-ink-faint">
-                      +{r.openTasks.length - 4} more
-                    </li>
+                        {r.utilisation}%
+                      </span>
+                    </div>
+                    <ProgressBar
+                      value={Math.min(100, r.utilisation)}
+                      barClassName={cx(
+                        r.overAllocated
+                          ? "bg-st-rejected"
+                          : r.utilisation > 80
+                            ? "bg-st-submitted"
+                            : "bg-st-approved",
+                      )}
+                    />
+                    {r.overAllocated ? (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 text-[10px] text-st-rejected">
+                        <IconWarning size={11} /> Over-allocated for this window
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <dl className="mt-4 grid grid-cols-4 gap-2 border-t border-line-soft pt-3 text-[11px]">
+                    <div>
+                      <dt className="text-ink-faint">To do</dt>
+                      <dd className="mt-0.5 text-[14px] text-ink">{r.notStarted}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-faint">Active</dt>
+                      <dd className="mt-0.5 text-[14px] text-st-inprogress">{r.inProgress}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-faint">Review</dt>
+                      <dd className="mt-0.5 text-[14px] text-st-submitted">{r.submitted}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-faint">Done</dt>
+                      <dd className="mt-0.5 text-[14px] text-st-approved">{r.done}</dd>
+                    </div>
+                  </dl>
+
+                  {r.overdue > 0 || r.dueThisWeek > 0 ? (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {r.overdue > 0 ? (
+                        <Badge className="border-st-rejected/40 bg-st-rejected/20 text-st-rejected">
+                          {r.overdue} overdue
+                        </Badge>
+                      ) : null}
+                      {r.dueThisWeek > 0 ? (
+                        <Badge className="border-st-submitted/30 bg-st-submitted/15 text-st-submitted">
+                          {r.dueThisWeek} due in window
+                        </Badge>
+                      ) : null}
+                    </div>
                   ) : null}
-                </ul>
-              ) : null}
-            </Card>
-          ))}
-        </div>
+
+                  {r.openTasks.length ? (
+                    <ul className="mt-3 space-y-1 border-t border-line-soft pt-3">
+                      {r.openTasks.slice(0, 4).map((t) => (
+                        <li key={t.id}>
+                          <button
+                            onClick={() => setOpenTaskId(t.id)}
+                            className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-surface-2"
+                          >
+                            <span className="min-w-0 flex-1 truncate text-[11px] text-ink-muted">
+                              {t.title}
+                            </span>
+                            <DueDate task={t} />
+                            <StatusBadge status={t.status} task={t} />
+                          </button>
+                        </li>
+                      ))}
+                      {r.openTasks.length > 4 ? (
+                        <li className="px-1.5 pt-0.5 text-[10px] text-ink-faint">
+                          +{r.openTasks.length - 4} more
+                        </li>
+                      ) : null}
+                    </ul>
+                  ) : null}
+                </Card>
+              ))}
+            </div>
+          )}
+        </Paged>
       )}
 
       {openTaskId ? (

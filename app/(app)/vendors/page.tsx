@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { IconEdit, IconPlus, IconTrash, IconTruck, IconWallet } from "@/components/ui/icons";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -17,11 +18,20 @@ import {
 } from "@/components/ui/primitives";
 import { SearchSelect } from "@/components/ui/selects";
 import { formatINR } from "@/lib/analytics";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore } from "@/lib/store";
 import type { Vendor } from "@/lib/types";
 
 /** §15 — directory feeding the expense form's vendor picker. */
 export default function VendorsPage() {
+  return (
+    <ScopeGate scopes={["vendors", "expenses"]}>
+      <VendorsScreen />
+    </ScopeGate>
+  );
+}
+
+function VendorsScreen() {
   const { db, createVendor, updateVendor, deleteVendor } = useStore();
   const [query, setQuery] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -109,70 +119,74 @@ export default function VendorsPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((v) => {
-            const spend = spendByVendor.get(v.id);
-            return (
-              <Card key={v.id} className="flex flex-col p-4">
-                <div className="flex items-start gap-2.5">
-                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
-                    <IconTruck size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-[14px] font-semibold text-ink">{v.name}</h3>
-                    <p className="truncate text-[11px] text-ink-faint">{v.serviceType}</p>
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setEditing(v);
-                        setFormOpen(true);
-                      }}
-                    >
-                      <IconEdit size={13} />
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => setDeleting(v)}>
-                      <IconTrash size={13} />
-                    </Button>
-                  </div>
-                </div>
+        <Paged items={filtered} noun="vendors" resetKey={query}>
+          {(rows) => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rows.map((v) => {
+                const spend = spendByVendor.get(v.id);
+                return (
+                  <Card key={v.id} className="flex flex-col p-4">
+                    <div className="flex items-start gap-2.5">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
+                        <IconTruck size={17} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-[14px] font-semibold text-ink">{v.name}</h3>
+                        <p className="truncate text-[11px] text-ink-faint">{v.serviceType}</p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setEditing(v);
+                            setFormOpen(true);
+                          }}
+                        >
+                          <IconEdit size={13} />
+                        </Button>
+                        <Button size="sm" variant="danger" onClick={() => setDeleting(v)}>
+                          <IconTrash size={13} />
+                        </Button>
+                      </div>
+                    </div>
 
-                <dl className="mt-3.5 space-y-1.5 text-[12px]">
-                  <div className="flex gap-2">
-                    <dt className="w-20 shrink-0 text-ink-faint">Contact</dt>
-                    <dd className="min-w-0 truncate text-ink-muted">{v.contactPerson}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="w-20 shrink-0 text-ink-faint">Phone</dt>
-                    <dd className="min-w-0 truncate text-ink-muted">{v.phone}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="w-20 shrink-0 text-ink-faint">Email</dt>
-                    <dd className="min-w-0 truncate text-ink-muted">{v.email}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="w-20 shrink-0 text-ink-faint">Typical rate</dt>
-                    <dd className="font-mono text-ink">{formatINR(v.rate)}</dd>
-                  </div>
-                </dl>
+                    <dl className="mt-3.5 space-y-1.5 text-[12px]">
+                      <div className="flex gap-2">
+                        <dt className="w-20 shrink-0 text-ink-faint">Contact</dt>
+                        <dd className="min-w-0 truncate text-ink-muted">{v.contactPerson}</dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-20 shrink-0 text-ink-faint">Phone</dt>
+                        <dd className="min-w-0 truncate text-ink-muted">{v.phone}</dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-20 shrink-0 text-ink-faint">Email</dt>
+                        <dd className="min-w-0 truncate text-ink-muted">{v.email}</dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-20 shrink-0 text-ink-faint">Typical rate</dt>
+                        <dd className="font-mono text-ink">{formatINR(v.rate)}</dd>
+                      </div>
+                    </dl>
 
-                {v.notes ? (
-                  <p className="mt-3 rounded-lg bg-surface-2 px-2.5 py-2 text-[11px] leading-relaxed text-ink-faint">
-                    {v.notes}
-                  </p>
-                ) : null}
+                    {v.notes ? (
+                      <p className="mt-3 rounded-lg bg-surface-2 px-2.5 py-2 text-[11px] leading-relaxed text-ink-faint">
+                        {v.notes}
+                      </p>
+                    ) : null}
 
-                <div className="mt-auto flex items-center gap-2 border-t border-line-soft pt-3">
-                  <Badge className="border-st-approved/30 bg-st-approved/15 text-st-approved">
-                    {formatINR(spend?.approved ?? 0)} approved
-                  </Badge>
-                  <Badge>{spend?.count ?? 0} entries</Badge>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+                    <div className="mt-auto flex items-center gap-2 border-t border-line-soft pt-3">
+                      <Badge className="border-st-approved/30 bg-st-approved/15 text-st-approved">
+                        {formatINR(spend?.approved ?? 0)} approved
+                      </Badge>
+                      <Badge>{spend?.count ?? 0} entries</Badge>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </Paged>
       )}
 
       {formOpen ? (

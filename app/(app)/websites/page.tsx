@@ -17,6 +17,7 @@ import {
   IconWarning,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Drawer, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -41,6 +42,7 @@ import {
   canSeeClientDetails,
   canSeeClients,
 } from "@/lib/permissions";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore, type WebsiteCredentialInput, type WebsiteInput } from "@/lib/store";
 import {
   CREDENTIAL_LABELS,
@@ -113,6 +115,14 @@ function firstRenewal(start: string): string {
 const hrefOf = (url: string) => (/^https?:\/\//i.test(url) ? url : `https://${url}`);
 
 export default function WebsitesPage() {
+  return (
+    <ScopeGate scopes={["websites", "crm"]}>
+      <WebsitesScreen />
+    </ScopeGate>
+  );
+}
+
+function WebsitesScreen() {
   const { db, currentUser, companyById } = useStore();
   const user = currentUser!;
   const params = useSearchParams();
@@ -276,16 +286,24 @@ export default function WebsitesPage() {
           />
         </Card>
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {list.map((w) => (
-            <WebsiteRow
-              key={w.id}
-              site={w}
-              onOpen={() => setOpenId(w.id)}
-              onRenew={() => setRenewing(w)}
-            />
-          ))}
-        </div>
+        <Paged
+          items={list}
+          noun="websites"
+          resetKey={[query, status, build, renewal].join("|")}
+        >
+          {(rows) => (
+            <div className="flex flex-col gap-2.5">
+              {rows.map((w) => (
+                <WebsiteRow
+                  key={w.id}
+                  site={w}
+                  onOpen={() => setOpenId(w.id)}
+                  onRenew={() => setRenewing(w)}
+                />
+              ))}
+            </div>
+          )}
+        </Paged>
       )}
 
       {open ? (

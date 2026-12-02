@@ -16,6 +16,7 @@ import {
   IconWarning,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -1231,6 +1232,8 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
     .sort((a, b) => statusRank(a) - statusRank(b));
 
   const filtering = !!q || !!company || !!status || !!overdue || !!lastFilter;
+  // Any of these starts the list again from its first page.
+  const listKey = [view, q, company, status, overdue, lastFilter, who].join("|");
   const clearFilters = () => {
     setQuery("");
     setCompany("");
@@ -1445,15 +1448,17 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
             />
           </Card>
         ) : grouping.by ? (
-          <InvoiceGroups groups={logGroups} grouping={grouping} entry="call">
-            {(g) => (
+          <InvoiceGroups groups={logGroups} grouping={grouping} entry="call" resetKey={listKey}>
+            {(rows) => (
               <div className="p-3">
-                <CallLog calls={g.invoices} onOpen={onOpen} />
+                <CallLog calls={rows} onOpen={onOpen} />
               </div>
             )}
           </InvoiceGroups>
         ) : (
-          <CallLog calls={logShown} onOpen={onOpen} />
+          <Paged items={logShown} noun="calls" resetKey={listKey}>
+            {(rows) => <CallLog calls={rows} onOpen={onOpen} />}
+          </Paged>
         )
       ) : shown.length === 0 ? (
         <Card>
@@ -1480,11 +1485,13 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
           />
         </Card>
       ) : grouping.by ? (
-        <InvoiceGroups groups={groups} grouping={grouping}>
-          {(g) => table(g.invoices)}
+        <InvoiceGroups groups={groups} grouping={grouping} resetKey={listKey}>
+          {table}
         </InvoiceGroups>
       ) : (
-        <Card>{table(shown)}</Card>
+        <Paged items={shown} noun="invoices" resetKey={listKey}>
+          {(rows) => <Card>{table(rows)}</Card>}
+        </Paged>
       )}
 
       {logging ? <LogCallModal invoices={[logging]} onClose={() => setLogging(null)} /> : null}
@@ -1508,7 +1515,7 @@ export function FollowUpsTab({ onOpen }: { onOpen: (invoiceId: string) => void }
   );
 }
 
-/** Calls newest first, each naming its invoice. Only the first 200 are listed. */
+/** Calls newest first, each naming its invoice. */
 function CallLog({
   calls,
   onOpen,
@@ -1518,7 +1525,7 @@ function CallLog({
 }) {
   return (
     <ul className="flex flex-col gap-2">
-      {calls.slice(0, 200).map(({ call, ...i }) => (
+      {calls.map(({ call, ...i }) => (
         <CallItem
           key={call.id}
           call={call}

@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { IconComment, IconMinutes, IconPlus, IconTrash } from "@/components/ui/icons";
+import { Loader } from "@/components/ui/loader";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Avatar,
   Button,
@@ -57,8 +59,11 @@ export function CollabPanel({
   comments?: boolean;
   className?: string;
 }) {
-  const { db } = useStore();
+  const { db, watchCollab } = useStore();
   const [pane, setPane] = useState<Pane>(comments ? "comments" : "minutes");
+  // Read for this record alone, while it is open.
+  useEffect(() => watchCollab([entityId]), [watchCollab, entityId]);
+  const ready = db.collabRecords.includes(entityId);
 
   const thread = useMemo(
     () =>
@@ -99,7 +104,9 @@ export function CollabPanel({
         />
       ) : null}
 
-      {pane === "comments" && comments ? (
+      {!ready ? (
+        <Loader className="self-center text-brand-ink" />
+      ) : pane === "comments" && comments ? (
         <CommentThread entityType={entityType} entityId={entityId} />
       ) : (
         <MinutesLog entityType={entityType} entityId={entityId} entries={log} />
@@ -247,48 +254,52 @@ function MinutesLog({
           />
         </Card>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {entries.map((m) => {
-            const author = userById(m.createdBy);
-            return (
-              <li key={m.id}>
-                <Card className="p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h4 className="text-[14px] font-semibold text-ink">{m.title}</h4>
-                      <p className="mt-0.5 text-[11px] text-ink-faint">
-                        {formatDate(m.meetingDate)}
-                        {m.attendees ? ` · ${m.attendees}` : ""}
+        <Paged items={entries} noun="minutes">
+          {(rows) => (
+            <ul className="flex flex-col gap-3">
+              {rows.map((m) => {
+                const author = userById(m.createdBy);
+                return (
+                  <li key={m.id}>
+                    <Card className="p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="text-[14px] font-semibold text-ink">{m.title}</h4>
+                          <p className="mt-0.5 text-[11px] text-ink-faint">
+                            {formatDate(m.meetingDate)}
+                            {m.attendees ? ` · ${m.attendees}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 gap-1">
+                          {canEditCollabEntry(user, m.createdBy) ? (
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                setEditing(m);
+                                setFormOpen(true);
+                              }}
+                            >
+                              Edit
+                            </Button>
+                          ) : null}
+                          {canDeleteCollabEntry(user, m.createdBy) ? (
+                            <Button size="sm" variant="danger" onClick={() => setDeleting(m)}>
+                              <IconTrash size={13} />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                      <RichText html={m.body} className="mt-3" />
+                      <p className="mt-3 border-t border-line-soft pt-2 text-[11px] text-ink-faint">
+                        Logged by {author?.fullName ?? "Unknown"} · {relativeTime(m.createdAt)}
                       </p>
-                    </div>
-                    <div className="flex shrink-0 gap-1">
-                      {canEditCollabEntry(user, m.createdBy) ? (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setEditing(m);
-                            setFormOpen(true);
-                          }}
-                        >
-                          Edit
-                        </Button>
-                      ) : null}
-                      {canDeleteCollabEntry(user, m.createdBy) ? (
-                        <Button size="sm" variant="danger" onClick={() => setDeleting(m)}>
-                          <IconTrash size={13} />
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                  <RichText html={m.body} className="mt-3" />
-                  <p className="mt-3 border-t border-line-soft pt-2 text-[11px] text-ink-faint">
-                    Logged by {author?.fullName ?? "Unknown"} · {relativeTime(m.createdAt)}
-                  </p>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
+                    </Card>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Paged>
       )}
 
       {formOpen ? (

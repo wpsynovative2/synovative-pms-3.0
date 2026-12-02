@@ -9,6 +9,7 @@ import {
   IconProjects,
 } from "@/components/ui/icons";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Paged } from "@/components/ui/paged";
 import {
   Button,
   Card,
@@ -337,11 +338,15 @@ export default function ProjectsPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((p) => (
-            <ProjectCard key={p.id} project={p} />
-          ))}
-        </div>
+        <Paged items={filtered} noun="projects" resetKey={`${scope}|${JSON.stringify(filters)}`}>
+          {(rows) => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rows.map((p) => (
+                <ProjectCard key={p.id} project={p} />
+              ))}
+            </div>
+          )}
+        </Paged>
       )}
 
       {createOpen ? (

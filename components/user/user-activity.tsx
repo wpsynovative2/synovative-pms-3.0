@@ -16,6 +16,7 @@ import {
   IconTasks,
   IconUser,
 } from "@/components/ui/icons";
+import { Paged, groupsOnPage } from "@/components/ui/paged";
 import { Button, Card, EmptyState, Select, StatTile, cx } from "@/components/ui/primitives";
 import { RichText } from "@/components/ui/rich-text";
 import {
@@ -308,32 +309,42 @@ export function UserActivity({
               }
             />
           ) : (
-            <div className={cx("flex flex-col", singleDay && "py-1.5")}>
-              {byDay.map(({ day, events }) => (
-                <section key={day} className="border-t border-line-soft first:border-t-0">
-                  {singleDay ? null : (
-                    <h3 className="flex items-baseline justify-between gap-2 border-b border-line-soft bg-surface-2 px-4 py-1.5 text-[12px] font-medium text-ink-muted">
-                      {dayLabel(day)}
-                      <span className="text-[11px] font-normal text-ink-faint">
-                        {events.length} event{events.length === 1 ? "" : "s"}
-                      </span>
-                    </h3>
-                  )}
-                  <ol className="flex flex-col">
-                    {events.map((e) => (
-                      <EventRow
-                        key={e.id}
-                        event={e}
-                        taskName={taskName}
-                        projectName={(id) => projectName(id ? taskById(id) : undefined)}
-                        userName={(id) => (id ? (userById(id)?.fullName ?? "someone") : "the system")}
-                        onOpenTask={onOpenTask}
-                      />
-                    ))}
-                  </ol>
-                </section>
-              ))}
-            </div>
+            <Paged
+              items={shown}
+              noun="events"
+              resetKey={`${key}|${filter}`}
+              pagerClassName="border-t border-line-soft px-4 py-3"
+              className="gap-0"
+            >
+              {(page) => (
+                <div className={cx("flex flex-col", singleDay && "py-1.5")}>
+                  {groupsOnPage(byDay, (d) => d.events, page).map(({ group: { day, events }, rows }) => (
+                    <section key={day} className="border-t border-line-soft first:border-t-0">
+                      {singleDay ? null : (
+                        <h3 className="flex items-baseline justify-between gap-2 border-b border-line-soft bg-surface-2 px-4 py-1.5 text-[12px] font-medium text-ink-muted">
+                          {dayLabel(day)}
+                          <span className="text-[11px] font-normal text-ink-faint">
+                            {events.length} event{events.length === 1 ? "" : "s"}
+                          </span>
+                        </h3>
+                      )}
+                      <ol className="flex flex-col">
+                        {rows.map((e) => (
+                          <EventRow
+                            key={e.id}
+                            event={e}
+                            taskName={taskName}
+                            projectName={(id) => projectName(id ? taskById(id) : undefined)}
+                            userName={(id) => (id ? (userById(id)?.fullName ?? "someone") : "the system")}
+                            onOpenTask={onOpenTask}
+                          />
+                        ))}
+                      </ol>
+                    </section>
+                  ))}
+                </div>
+              )}
+            </Paged>
           )}
         </Card>
 

@@ -68,8 +68,10 @@ export function propertyWork(
   onlyUninvoiced = false,
   projectFilter?: ProjectFilter,
 ) {
-  const linkedProjects = new Set(db.invoiceLinks.map((l) => l.projectId).filter(Boolean));
-  const linkedTasks = new Set(db.invoiceLinks.map((l) => l.taskId).filter(Boolean));
+  // Only that view needs the invoices, so only it downloads them.
+  const links = onlyUninvoiced ? db.invoiceLinks : [];
+  const linkedProjects = new Set(links.map((l) => l.projectId).filter(Boolean));
+  const linkedTasks = new Set(links.map((l) => l.taskId).filter(Boolean));
   return {
     projects: db.projects.filter(
       (p) =>

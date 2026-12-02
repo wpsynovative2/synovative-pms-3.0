@@ -1613,7 +1613,10 @@ export interface Database {
   projectTemplates: ProjectTemplate[];
   taskTemplates: TaskTemplate[];
   calendar: CalendarConfig;
+  /** The newest page of them; the inbox reads older pages itself. */
   notifications: AppNotification[];
+  /** Over all of them, not only those in `notifications`. */
+  unreadNotifications: number;
   linkGroups: LinkGroup[];
   operationalLinks: OperationalLink[];
   companies: Company[];
@@ -1621,8 +1624,11 @@ export interface Database {
   properties: Property[];
   obcs: Obc[];
   contentEntries: ContentEntry[];
+  /** Comments and minutes of the records open on screen, and no others. */
   comments: Comment[];
   minutes: MeetingMinutes[];
+  /** Ids of the records those were read for. */
+  collabRecords: string[];
   websites: Website[];
   websiteCredentials: WebsiteCredential[];
   websiteRenewals: WebsiteRenewal[];

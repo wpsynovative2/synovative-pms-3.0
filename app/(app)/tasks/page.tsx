@@ -201,6 +201,7 @@ export default function TasksPage() {
       <TaskListCard
         tasks={filtered}
         onOpen={setOpenTaskId}
+        resetKey={`${scope}|${taskType}|${JSON.stringify(filters)}`}
         emptyTitle={
           scope === "review"
             ? "Nothing waiting on your review"

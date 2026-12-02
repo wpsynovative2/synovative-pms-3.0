@@ -14,6 +14,7 @@ import {
   IconTrash,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Drawer, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -39,6 +40,7 @@ import {
   canViewClientsModule,
 } from "@/lib/permissions";
 import { formatDate } from "@/lib/calendar";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore, type CompanyInput } from "@/lib/store";
 import {
   CLIENT_ROLES,
@@ -53,6 +55,14 @@ import {
  * hangs off a company, so this is the first record anyone creates.
  */
 export default function CompaniesPage() {
+  return (
+    <ScopeGate scopes={["crm"]}>
+      <CompaniesScreen />
+    </ScopeGate>
+  );
+}
+
+function CompaniesScreen() {
   const { db, currentUser, deleteCompany } = useStore();
   const user = currentUser!;
   const params = useSearchParams();
@@ -171,69 +181,73 @@ export default function CompaniesPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((c) => (
-            <Card key={c.id} className="flex flex-col p-4">
-              <div className="flex items-start gap-2.5">
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-brand/15 text-brand-ink">
-                  {c.logoUrl ? (
-                    // Logos come from anywhere the client sends them, so this
-                    // stays a plain img rather than a configured next/image host.
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={c.logoUrl} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <IconCrane size={17} />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <button
-                    onClick={() => setOpenId(c.id)}
-                    className="block max-w-full truncate text-left text-[14px] font-semibold text-ink hover:text-brand-bright"
-                  >
-                    {c.name}
-                  </button>
-                  <p className="truncate text-[11px] text-ink-faint">
-                    {c.city || "No city on record"}
-                  </p>
-                </div>
-                <Badge className={PARTY_STATUS_STYLE[c.status]}>{c.status}</Badge>
-              </div>
+        <Paged items={filtered} noun="companies" resetKey={`${query}|${status}`}>
+          {(rows) => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rows.map((c) => (
+                <Card key={c.id} className="flex flex-col p-4">
+                  <div className="flex items-start gap-2.5">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-brand/15 text-brand-ink">
+                      {c.logoUrl ? (
+                        // Logos come from anywhere the client sends them, so this
+                        // stays a plain img rather than a configured next/image host.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={c.logoUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <IconCrane size={17} />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <button
+                        onClick={() => setOpenId(c.id)}
+                        className="block max-w-full truncate text-left text-[14px] font-semibold text-ink hover:text-brand-bright"
+                      >
+                        {c.name}
+                      </button>
+                      <p className="truncate text-[11px] text-ink-faint">
+                        {c.city || "No city on record"}
+                      </p>
+                    </div>
+                    <Badge className={PARTY_STATUS_STYLE[c.status]}>{c.status}</Badge>
+                  </div>
 
-              <dl className="mt-3.5 space-y-1.5 text-[12px]">
-                <Row label="Nature" value={c.nature} />
-                <Row label="Legal name" value={c.legalName} />
-                <Row label="GSTIN" value={c.gstin} mono />
-                <Row label="RERA" value={c.reraPromoterId} mono />
-                {canSeeCrmPhones(user) ? <Row label="Phone" value={c.phone} /> : null}
-              </dl>
+                  <dl className="mt-3.5 space-y-1.5 text-[12px]">
+                    <Row label="Nature" value={c.nature} />
+                    <Row label="Legal name" value={c.legalName} />
+                    <Row label="GSTIN" value={c.gstin} mono />
+                    <Row label="RERA" value={c.reraPromoterId} mono />
+                    {canSeeCrmPhones(user) ? <Row label="Phone" value={c.phone} /> : null}
+                  </dl>
 
-              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
-                {canSeeClients(user) ? (
-                  <Badge>{counts.clients.get(c.id) ?? 0} clients</Badge>
-                ) : null}
-                <Badge>{counts.properties.get(c.id) ?? 0} properties</Badge>
-                <div className="ml-auto flex gap-1">
-                  {mayManage ? (
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setEditing(c);
-                        setFormOpen(true);
-                      }}
-                    >
-                      <IconEdit size={13} />
-                    </Button>
-                  ) : null}
-                  {canDeleteCrm(user) ? (
-                    <Button size="sm" variant="danger" onClick={() => setDeleting(c)}>
-                      <IconTrash size={13} />
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
+                  <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
+                    {canSeeClients(user) ? (
+                      <Badge>{counts.clients.get(c.id) ?? 0} clients</Badge>
+                    ) : null}
+                    <Badge>{counts.properties.get(c.id) ?? 0} properties</Badge>
+                    <div className="ml-auto flex gap-1">
+                      {mayManage ? (
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setEditing(c);
+                            setFormOpen(true);
+                          }}
+                        >
+                          <IconEdit size={13} />
+                        </Button>
+                      ) : null}
+                      {canDeleteCrm(user) ? (
+                        <Button size="sm" variant="danger" onClick={() => setDeleting(c)}>
+                          <IconTrash size={13} />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </Paged>
       )}
 
       {formOpen ? (

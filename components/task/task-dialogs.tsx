@@ -202,13 +202,15 @@ export function SubmitDialog({
   onClose: () => void;
   task: Task;
 }) {
-  const { db, submitTask } = useStore();
+  const { db, submitTask, scopesReady } = useStore();
   /*
    * A content task is delivered as its pieces in the Content Bank (0013): the
    * submission carries a link to each one, and every piece the task asked for
    * must have a status first - extras need not.
    */
   const isBatch = task.kind === "content";
+  // Until the pieces are here there is no telling whether any lacks a status.
+  const ready = !isBatch || scopesReady(["content"]);
   const pieces = isBatch
     ? db.contentEntries
         .filter((e) => e.taskId === task.id)
@@ -235,7 +237,11 @@ export function SubmitDialog({
   const needsLink = location === "Google Drive";
   const descriptionOk = isBatch || !isRichTextEmpty(description);
   const valid =
-    descriptionOk && (!needsLink || linkValid) && unset.length === 0 && unplaced.length === 0;
+    ready &&
+    descriptionOk &&
+    (!needsLink || linkValid) &&
+    unset.length === 0 &&
+    unplaced.length === 0;
 
   const close = () => {
     setLocation(isBatch ? "Content Bank" : "Google Drive");
@@ -256,7 +262,7 @@ export function SubmitDialog({
           <Button onClick={close}>Cancel</Button>
           <Button
             variant="primary"
-            disabled={unset.length > 0 || unplaced.length > 0}
+            disabled={!ready || unset.length > 0 || unplaced.length > 0}
             onClick={() => {
               setTouched(true);
               if (!valid) return;

@@ -13,6 +13,7 @@ import { ItemDrawer } from "@/components/inventory/item-drawer";
 import { ItemFormModal } from "@/components/inventory/item-form";
 import { WorkstationDrawer, WorkstationFormModal } from "@/components/inventory/workstation-drawer";
 import { IconChip, IconPlus, IconUser, IconWarning } from "@/components/ui/icons";
+import { Paged, groupsOnPage } from "@/components/ui/paged";
 import {
   Avatar,
   Button,
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/primitives";
 import { daysBetween, formatDate, todayISO } from "@/lib/calendar";
 import { canManageInventory, canViewInventory } from "@/lib/permissions";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore } from "@/lib/store";
 import {
   INVENTORY_CATEGORY_LIST,
@@ -66,7 +68,11 @@ export default function InventoryPage() {
       </Card>
     );
   }
-  return <InventoryScreen />;
+  return (
+    <ScopeGate scopes={["inventory"]}>
+      <InventoryScreen />
+    </ScopeGate>
+  );
 }
 
 function InventoryScreen() {
@@ -231,11 +237,15 @@ function WorkstationsTab({ onOpen }: { onOpen: (id: string) => void }) {
           />
         </Card>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {list.map((w) => (
-            <WorkstationCard key={w.id} desk={w} onOpen={() => onOpen(w.id)} />
-          ))}
-        </div>
+        <Paged items={list} noun="workstations" resetKey={`${query}|${allotted}`}>
+          {(rows) => (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {rows.map((w) => (
+                <WorkstationCard key={w.id} desk={w} onOpen={() => onOpen(w.id)} />
+              ))}
+            </div>
+          )}
+        </Paged>
       )}
     </>
   );
@@ -371,44 +381,48 @@ function ComponentsTab({ onOpen }: { onOpen: (id: string) => void }) {
           />
         </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <div className="hidden grid-cols-[8rem_7rem_minmax(0,1fr)_minmax(0,1fr)_7rem_6.5rem] gap-x-4 border-b border-line bg-surface-2 px-4 py-2 text-[10px] font-medium tracking-wide text-ink-faint uppercase lg:grid">
-            <span>Asset ID</span>
-            <span>Category</span>
-            <span>What it is</span>
-            <span>Where</span>
-            <span>Warranty</span>
-            <span>Status</span>
-          </div>
-          {list.map((i) => (
-            <button
-              key={i.id}
-              onClick={() => onOpen(i.id)}
-              className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 border-b border-line-soft px-4 py-2.5 text-left text-[12px] transition-colors last:border-0 hover:bg-surface-2 lg:grid-cols-[8rem_7rem_minmax(0,1fr)_minmax(0,1fr)_7rem_6.5rem] lg:items-center"
-            >
-              <span className="font-mono text-ink">{tagOf(i)}</span>
-              <span className="text-ink-muted lg:order-none">{i.category}</span>
-              <span className="min-w-0 truncate text-ink">
-                {itemSummary(i)}
-                {i.brand || i.model ? (
-                  <span className="text-ink-faint"> · {[i.brand, i.model].filter(Boolean).join(" ")}</span>
-                ) : null}
-              </span>
-              <span className="min-w-0 truncate text-ink-muted">{placeText(i, db, userById)}</span>
-              <span
-                className={cx(
-                  "text-ink-muted",
-                  i.warrantyUntil && i.warrantyUntil < today && "text-st-rejected",
-                )}
-              >
-                {i.warrantyUntil ? formatDate(i.warrantyUntil) : "—"}
-              </span>
-              <span>
-                <InventoryStatusBadge status={i.status} />
-              </span>
-            </button>
-          ))}
-        </Card>
+        <Paged items={list} noun="components" resetKey={`${query}|${category}|${status}`}>
+          {(rows) => (
+            <Card className="overflow-hidden">
+              <div className="hidden grid-cols-[8rem_7rem_minmax(0,1fr)_minmax(0,1fr)_7rem_6.5rem] gap-x-4 border-b border-line bg-surface-2 px-4 py-2 text-[10px] font-medium tracking-wide text-ink-faint uppercase lg:grid">
+                <span>Asset ID</span>
+                <span>Category</span>
+                <span>What it is</span>
+                <span>Where</span>
+                <span>Warranty</span>
+                <span>Status</span>
+              </div>
+              {rows.map((i) => (
+                <button
+                  key={i.id}
+                  onClick={() => onOpen(i.id)}
+                  className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 border-b border-line-soft px-4 py-2.5 text-left text-[12px] transition-colors last:border-0 hover:bg-surface-2 lg:grid-cols-[8rem_7rem_minmax(0,1fr)_minmax(0,1fr)_7rem_6.5rem] lg:items-center"
+                >
+                  <span className="font-mono text-ink">{tagOf(i)}</span>
+                  <span className="text-ink-muted lg:order-none">{i.category}</span>
+                  <span className="min-w-0 truncate text-ink">
+                    {itemSummary(i)}
+                    {i.brand || i.model ? (
+                      <span className="text-ink-faint"> · {[i.brand, i.model].filter(Boolean).join(" ")}</span>
+                    ) : null}
+                  </span>
+                  <span className="min-w-0 truncate text-ink-muted">{placeText(i, db, userById)}</span>
+                  <span
+                    className={cx(
+                      "text-ink-muted",
+                      i.warrantyUntil && i.warrantyUntil < today && "text-st-rejected",
+                    )}
+                  >
+                    {i.warrantyUntil ? formatDate(i.warrantyUntil) : "—"}
+                  </span>
+                  <span>
+                    <InventoryStatusBadge status={i.status} />
+                  </span>
+                </button>
+              ))}
+            </Card>
+          )}
+        </Paged>
       )}
     </>
   );
@@ -437,52 +451,56 @@ function SparesTab({ onOpen }: { onOpen: (id: string) => void }) {
   }
 
   return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {groups.map((g) => {
-        // Identical parts counted together: "3 × 16 GB DDR4 3200 MHz".
-        const kinds = new Map<string, InventoryItem[]>();
-        for (const i of g.items) {
-          const key = `${itemSummary(i)}|${i.brand}|${i.model}`;
-          kinds.set(key, [...(kinds.get(key) ?? []), i]);
-        }
-        return (
-          <Card key={g.category} className="p-4">
-            <div className="mb-2 flex items-baseline justify-between">
-              <h3 className="text-[13px] font-semibold text-ink">{g.category}</h3>
-              <span className="text-[11px] text-ink-faint">{g.items.length} spare</span>
-            </div>
-            <ul className="flex flex-col gap-2">
-              {[...kinds.values()].map((same) => (
-                <li key={same[0].id} className="rounded-lg bg-surface-2 px-3 py-2 text-[12px]">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-semibold text-ink">{same.length} ×</span>
-                    <span className="min-w-0 flex-1 truncate text-ink">
-                      {itemSummary(same[0])}
-                      {same[0].brand || same[0].model ? (
-                        <span className="text-ink-faint">
-                          {" "}
-                          · {[same[0].brand, same[0].model].filter(Boolean).join(" ")}
+    <Paged items={groups.flatMap((g) => g.items)} noun="spares">
+      {(page) => (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {groupsOnPage(groups, (g) => g.items, page).map(({ group: g, rows }) => {
+            // Identical parts counted together: "3 × 16 GB DDR4 3200 MHz".
+            const kinds = new Map<string, InventoryItem[]>();
+            for (const i of rows) {
+              const key = `${itemSummary(i)}|${i.brand}|${i.model}`;
+              kinds.set(key, [...(kinds.get(key) ?? []), i]);
+            }
+            return (
+              <Card key={g.category} className="p-4">
+                <div className="mb-2 flex items-baseline justify-between">
+                  <h3 className="text-[13px] font-semibold text-ink">{g.category}</h3>
+                  <span className="text-[11px] text-ink-faint">{g.items.length} spare</span>
+                </div>
+                <ul className="flex flex-col gap-2">
+                  {[...kinds.values()].map((same) => (
+                    <li key={same[0].id} className="rounded-lg bg-surface-2 px-3 py-2 text-[12px]">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-semibold text-ink">{same.length} ×</span>
+                        <span className="min-w-0 flex-1 truncate text-ink">
+                          {itemSummary(same[0])}
+                          {same[0].brand || same[0].model ? (
+                            <span className="text-ink-faint">
+                              {" "}
+                              · {[same[0].brand, same[0].model].filter(Boolean).join(" ")}
+                            </span>
+                          ) : null}
                         </span>
-                      ) : null}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {same.map((i) => (
-                      <button
-                        key={i.id}
-                        onClick={() => onOpen(i.id)}
-                        className="font-mono text-[11px] text-brand-bright hover:underline"
-                      >
-                        {tagOf(i)}
-                      </button>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        );
-      })}
-    </div>
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {same.map((i) => (
+                          <button
+                            key={i.id}
+                            onClick={() => onOpen(i.id)}
+                            className="font-mono text-[11px] text-brand-bright hover:underline"
+                          >
+                            {tagOf(i)}
+                          </button>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </Paged>
   );
 }

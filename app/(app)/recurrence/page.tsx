@@ -7,6 +7,7 @@ import { CrmChain } from "@/components/crm/crm-chain";
 import { ProjectFormModal } from "@/components/project/project-form";
 import { TaskFormModal } from "@/components/task/task-form";
 import { ConfirmDialog, Drawer, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Avatar,
   Badge,
@@ -261,114 +262,123 @@ export default function RecurrencePage() {
           />
         </Card>
       ) : (
-        <Card className="overflow-x-auto">
-          <table className="w-full min-w-[56rem] text-left text-[12px]">
-            <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">What repeats</th>
-                <th className="px-4 py-2.5 font-medium">Rule</th>
-                <th className="px-4 py-2.5 font-medium">Next</th>
-                <th className="px-4 py-2.5 font-medium">Created</th>
-                <th className="px-4 py-2.5 font-medium">State</th>
-                <th className="px-4 py-2.5 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r) => (
-                <tr
-                  key={`${r.kind}:${r.id}`}
-                  className={cx(
-                    "border-t border-line-soft hover:bg-surface-2",
-                    highlight === r.id && "bg-brand/10",
-                  )}
-                >
-                  <td className="px-4 py-3">
-                    <button
-                      onClick={() => setOpenId(r.id)}
-                      className="text-left text-[13px] text-ink hover:text-brand-bright hover:underline"
+        <Paged
+          items={filtered}
+          noun="repeats"
+          resetKey={`${kind}|${q}`}
+          focus={(r) => r.id === highlight}
+        >
+          {(page) => (
+            <Card className="overflow-x-auto">
+              <table className="w-full min-w-[56rem] text-left text-[12px]">
+                <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">What repeats</th>
+                    <th className="px-4 py-2.5 font-medium">Rule</th>
+                    <th className="px-4 py-2.5 font-medium">Next</th>
+                    <th className="px-4 py-2.5 font-medium">Created</th>
+                    <th className="px-4 py-2.5 font-medium">State</th>
+                    <th className="px-4 py-2.5 font-medium"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page.map((r) => (
+                    <tr
+                      key={`${r.kind}:${r.id}`}
+                      className={cx(
+                        "border-t border-line-soft hover:bg-surface-2",
+                        highlight === r.id && "bg-brand/10",
+                      )}
                     >
-                      {r.title}
-                    </button>
-                    <div className="mt-0.5 text-[10px] text-ink-faint">
-                      {r.kind === "project"
-                        ? `Project · ${r.taskCount} task${r.taskCount === 1 ? "" : "s"} each time`
-                        : "Individual task"}
-                    </div>
-                    {r.kind === "project" ? (
-                      <BlueprintCrm projectId={r.id} />
-                    ) : null}
-                  </td>
-                  <td className="max-w-64 px-4 py-3 text-ink-muted">
-                    {describeRule(r.series.rule, r.series.anchor)}
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">
-                    {r.series.paused
-                      ? "—"
-                      : r.next
-                        ? formatDate(snapToWorkingDay(r.next, db.calendar))
-                        : "No more"}
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">
-                    {r.copies.length ? (
-                      <Link href={r.copies[0].href} className="hover:text-ink hover:underline">
-                        {r.copies.length} · latest {formatDate(r.copies[0].date)}
-                      </Link>
-                    ) : (
-                      "None yet"
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {r.series.paused ? (
-                      <Badge className="border-st-submitted/30 bg-st-submitted/15 text-st-submitted">
-                        Paused
-                      </Badge>
-                    ) : r.next === null ? (
-                      <Badge className="border-line bg-surface-3 text-ink-faint">Finished</Badge>
-                    ) : (
-                      <Badge className="border-st-approved/30 bg-st-approved/15 text-st-approved">
-                        Active
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {mayManage ? (
-                        <Button
-                          size="sm"
-                          title={`Create this ${r.kind} today`}
-                          onClick={() => setMakingNow(r)}
+                      <td className="px-4 py-3">
+                        <button
+                          onClick={() => setOpenId(r.id)}
+                          className="text-left text-[13px] text-ink hover:text-brand-bright hover:underline"
                         >
-                          <IconPlus size={13} /> Create now
-                        </Button>
-                      ) : null}
-                      <Button size="sm" onClick={() => setOpenId(r.id)}>
-                        {r.kind === "project" ? "Tasks" : "Open"}
-                      </Button>
-                      {mayManage ? (
-                        <>
-                          <Button size="sm" onClick={() => setPaused(r, !r.series.paused)}>
-                            {r.series.paused ? "Resume" : "Pause"}
+                          {r.title}
+                        </button>
+                        <div className="mt-0.5 text-[10px] text-ink-faint">
+                          {r.kind === "project"
+                            ? `Project · ${r.taskCount} task${r.taskCount === 1 ? "" : "s"} each time`
+                            : "Individual task"}
+                        </div>
+                        {r.kind === "project" ? (
+                          <BlueprintCrm projectId={r.id} />
+                        ) : null}
+                      </td>
+                      <td className="max-w-64 px-4 py-3 text-ink-muted">
+                        {describeRule(r.series.rule, r.series.anchor)}
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted">
+                        {r.series.paused
+                          ? "—"
+                          : r.next
+                            ? formatDate(snapToWorkingDay(r.next, db.calendar))
+                            : "No more"}
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted">
+                        {r.copies.length ? (
+                          <Link href={r.copies[0].href} className="hover:text-ink hover:underline">
+                            {r.copies.length} · latest {formatDate(r.copies[0].date)}
+                          </Link>
+                        ) : (
+                          "None yet"
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {r.series.paused ? (
+                          <Badge className="border-st-submitted/30 bg-st-submitted/15 text-st-submitted">
+                            Paused
+                          </Badge>
+                        ) : r.next === null ? (
+                          <Badge className="border-line bg-surface-3 text-ink-faint">Finished</Badge>
+                        ) : (
+                          <Badge className="border-st-approved/30 bg-st-approved/15 text-st-approved">
+                            Active
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {mayManage ? (
+                            <Button
+                              size="sm"
+                              title={`Create this ${r.kind} today`}
+                              onClick={() => setMakingNow(r)}
+                            >
+                              <IconPlus size={13} /> Create now
+                            </Button>
+                          ) : null}
+                          <Button size="sm" onClick={() => setOpenId(r.id)}>
+                            {r.kind === "project" ? "Tasks" : "Open"}
                           </Button>
-                          <Button size="sm" aria-label="Edit" onClick={() => edit(r)}>
-                            <IconEdit size={13} />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            aria-label="Delete"
-                            onClick={() => setDeleting(r)}
-                          >
-                            <IconTrash size={13} />
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+                          {mayManage ? (
+                            <>
+                              <Button size="sm" onClick={() => setPaused(r, !r.series.paused)}>
+                                {r.series.paused ? "Resume" : "Pause"}
+                              </Button>
+                              <Button size="sm" aria-label="Edit" onClick={() => edit(r)}>
+                                <IconEdit size={13} />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                aria-label="Delete"
+                                onClick={() => setDeleting(r)}
+                              >
+                                <IconTrash size={13} />
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </Paged>
       )}
 
       <Card className="px-4 py-3 text-[11px] leading-relaxed text-ink-faint">
@@ -601,20 +611,24 @@ function BlueprintDrawer({
           {row.copies.length === 0 ? (
             <p className="text-[12px] text-ink-faint">Nothing yet — the first is made on its date.</p>
           ) : (
-            <ul className="flex flex-col gap-1.5">
-              {row.copies.map((c) => (
-                <li key={c.id}>
-                  <Link
-                    href={c.href}
-                    className="flex items-center gap-2 rounded-lg border border-line-soft bg-surface-2 px-3 py-2 text-[12px] text-ink hover:border-brand-bright/40"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    <span className="text-[11px] text-ink-faint">{formatDate(c.date)}</span>
-                    <IconExternal size={12} className="text-ink-faint" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <Paged items={row.copies} noun={row.kind === "project" ? "projects" : "tasks"}>
+              {(copies) => (
+                <ul className="flex flex-col gap-1.5">
+                  {copies.map((c) => (
+                    <li key={c.id}>
+                      <Link
+                        href={c.href}
+                        className="flex items-center gap-2 rounded-lg border border-line-soft bg-surface-2 px-3 py-2 text-[12px] text-ink hover:border-brand-bright/40"
+                      >
+                        <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                        <span className="text-[11px] text-ink-faint">{formatDate(c.date)}</span>
+                        <IconExternal size={12} className="text-ink-faint" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Paged>
           )}
         </section>
       </div>

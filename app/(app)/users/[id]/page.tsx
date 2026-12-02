@@ -21,6 +21,7 @@ import {
   IconUsers,
 } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
+import { Paged, groupsOnPage } from "@/components/ui/paged";
 import {
   Avatar,
   Badge,
@@ -197,6 +198,7 @@ export default function UserWorkPage({ params }: { params: Promise<{ id: string 
   const toggle = (ids: string[], on: boolean) =>
     setPicked((p) => (on ? [...new Set([...p, ...ids])] : p.filter((x) => !ids.includes(x))));
 
+  const listKey = [q, projectStatus, taskStatus, contentRole, contentStage].join("|");
   const openEntry = openEntryId ? theirContent.find((e) => e.id === openEntryId) : undefined;
   const dirty =
     !!q || projectStatus !== "all" || taskStatus !== "all" || contentRole !== "all" || contentStage !== "all";
@@ -377,38 +379,42 @@ export default function UserWorkPage({ params }: { params: Promise<{ id: string 
             title={theirProjects.length ? "No projects match these filters" : `${person.fullName} isn't on any project`}
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {shownProjects.map((p) => {
-              const mine = projectTasks.filter((t) => t.projectId === p.id);
-              const open = mine.filter(isOpen).length;
-              return (
-                <ProjectCard
-                  key={p.id}
-                  project={p}
-                  badges={
-                    p.leaderId === id ? (
-                      <Badge className="border-brand-bright/30 bg-brand/15 text-brand-ink">Leads it</Badge>
-                    ) : null
-                  }
-                >
-                  <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[11px] text-ink-muted">
-                    <IconTasks size={12} className="shrink-0 text-ink-faint" />
-                    {mine.length ? (
-                      <>
-                        {person.fullName.split(" ")[0]} holds{" "}
-                        <span className="text-ink">
-                          {mine.length} task{mine.length === 1 ? "" : "s"}
-                        </span>
-                        {open ? <span className="text-st-inprogress">· {open} open</span> : <span>· all approved</span>}
-                      </>
-                    ) : (
-                      "No tasks of theirs here"
-                    )}
-                  </p>
-                </ProjectCard>
-              );
-            })}
-          </div>
+          <Paged items={shownProjects} noun="projects" resetKey={listKey}>
+            {(rows) => (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {rows.map((p) => {
+                  const mine = projectTasks.filter((t) => t.projectId === p.id);
+                  const open = mine.filter(isOpen).length;
+                  return (
+                    <ProjectCard
+                      key={p.id}
+                      project={p}
+                      badges={
+                        p.leaderId === id ? (
+                          <Badge className="border-brand-bright/30 bg-brand/15 text-brand-ink">Leads it</Badge>
+                        ) : null
+                      }
+                    >
+                      <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[11px] text-ink-muted">
+                        <IconTasks size={12} className="shrink-0 text-ink-faint" />
+                        {mine.length ? (
+                          <>
+                            {person.fullName.split(" ")[0]} holds{" "}
+                            <span className="text-ink">
+                              {mine.length} task{mine.length === 1 ? "" : "s"}
+                            </span>
+                            {open ? <span className="text-st-inprogress">· {open} open</span> : <span>· all approved</span>}
+                          </>
+                        ) : (
+                          "No tasks of theirs here"
+                        )}
+                      </p>
+                    </ProjectCard>
+                  );
+                })}
+              </div>
+            )}
+          </Paged>
         )
       ) : null}
 
@@ -419,20 +425,32 @@ export default function UserWorkPage({ params }: { params: Promise<{ id: string 
             title={projectTasks.length ? "No tasks match these filters" : `${person.fullName} has no project tasks`}
           />
         ) : (
-          taskGroups.map(({ project, pid, tasks }) => (
-            <TaskGroup
-              key={pid}
-              title={project?.name ?? "A project you can't see"}
-              href={project ? `/projects/${project.id}` : undefined}
-              project={project}
-              tasks={tasks}
-              selecting={anyHandable}
-              mayHandOn={mayHandOn}
-              picked={picked}
-              onToggle={toggle}
-              onOpen={setOpenTaskId}
-            />
-          ))
+          <Paged
+            items={taskGroups.flatMap((g) => g.tasks)}
+            noun="tasks"
+            resetKey={listKey}
+            className="gap-5"
+          >
+            {(page) =>
+              groupsOnPage(taskGroups, (g) => g.tasks, page).map(
+                ({ group: { project, pid, tasks }, rows }) => (
+                  <TaskGroup
+                    key={pid}
+                    title={project?.name ?? "A project you can't see"}
+                    href={project ? `/projects/${project.id}` : undefined}
+                    project={project}
+                    tasks={tasks}
+                    rows={rows}
+                    selecting={anyHandable}
+                    mayHandOn={mayHandOn}
+                    picked={picked}
+                    onToggle={toggle}
+                    onOpen={setOpenTaskId}
+                  />
+                ),
+              )
+            }
+          </Paged>
         )
       ) : null}
 
@@ -443,15 +461,20 @@ export default function UserWorkPage({ params }: { params: Promise<{ id: string 
             title={individualTasks.length ? "No tasks match these filters" : `${person.fullName} has no individual tasks`}
           />
         ) : (
-          <TaskGroup
-            title="Individual tasks"
-            tasks={shownIndividual}
-            selecting={anyHandable}
-            mayHandOn={mayHandOn}
-            picked={picked}
-            onToggle={toggle}
-            onOpen={setOpenTaskId}
-          />
+          <Paged items={shownIndividual} noun="tasks" resetKey={listKey}>
+            {(rows) => (
+              <TaskGroup
+                title="Individual tasks"
+                tasks={shownIndividual}
+                rows={rows}
+                selecting={anyHandable}
+                mayHandOn={mayHandOn}
+                picked={picked}
+                onToggle={toggle}
+                onOpen={setOpenTaskId}
+              />
+            )}
+          </Paged>
         )
       ) : null}
 
@@ -466,40 +489,51 @@ export default function UserWorkPage({ params }: { params: Promise<{ id: string 
             }
           />
         ) : (
-          contentGroups.map(({ pid, project, entries }) => (
-            <section key={pid} className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
-                <div className="flex min-w-0 items-baseline gap-2">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-brand-bright" />
-                  {project ? (
-                    <Link
-                      href={`/projects/${project.id}`}
-                      className="truncate text-[14px] font-medium text-ink hover:text-brand-bright"
-                    >
-                      {project.name}
-                    </Link>
-                  ) : (
-                    <span className="truncate text-[14px] font-medium text-ink">No project</span>
-                  )}
-                </div>
-                <span className="text-[11px] text-ink-faint">
-                  {entries.length} piece{entries.length === 1 ? "" : "s"}
-                </span>
-              </div>
-              <Card className="overflow-hidden">
-                <ContentTableHeader />
-                {entries.map((e) => (
-                  <ContentCard
-                    key={e.id}
-                    entry={e}
-                    showProject={false}
-                    showJourney={showPipeline}
-                    onOpen={() => setOpenEntryId(e.id)}
-                  />
-                ))}
-              </Card>
-            </section>
-          ))
+          <Paged
+            items={contentGroups.flatMap((g) => g.entries)}
+            noun="pieces"
+            resetKey={listKey}
+            className="gap-5"
+          >
+            {(page) =>
+              groupsOnPage(contentGroups, (g) => g.entries, page).map(
+                ({ group: { pid, project, entries }, rows }) => (
+                  <section key={pid} className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-brand-bright" />
+                        {project ? (
+                          <Link
+                            href={`/projects/${project.id}`}
+                            className="truncate text-[14px] font-medium text-ink hover:text-brand-bright"
+                          >
+                            {project.name}
+                          </Link>
+                        ) : (
+                          <span className="truncate text-[14px] font-medium text-ink">No project</span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-ink-faint">
+                        {entries.length} piece{entries.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <Card className="overflow-hidden">
+                      <ContentTableHeader />
+                      {rows.map((e) => (
+                        <ContentCard
+                          key={e.id}
+                          entry={e}
+                          showProject={false}
+                          showJourney={showPipeline}
+                          onOpen={() => setOpenEntryId(e.id)}
+                        />
+                      ))}
+                    </Card>
+                  </section>
+                ),
+              )
+            }
+          </Paged>
         )
       ) : null}
 
@@ -539,6 +573,7 @@ function TaskGroup({
   href,
   project,
   tasks,
+  rows,
   selecting,
   mayHandOn,
   picked,
@@ -548,7 +583,10 @@ function TaskGroup({
   title: string;
   href?: string;
   project?: Project | null;
+  /** The whole group; its counts and its checkbox are for all of it. */
   tasks: Task[];
+  /** Those on the page being shown. */
+  rows: Task[];
   selecting: boolean;
   mayHandOn: (t: Task) => boolean;
   picked: string[];
@@ -597,7 +635,7 @@ function TaskGroup({
             <TaskTableHeader />
           </div>
         </div>
-        {tasks.map((t) => (
+        {rows.map((t) => (
           <div key={t.id} className="flex items-stretch">
             {selecting ? (
               <label

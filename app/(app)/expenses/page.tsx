@@ -19,6 +19,7 @@ import {
   IconWallet,
 } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -38,6 +39,7 @@ import {
   isProjectLeader,
   visibleProjects,
 } from "@/lib/permissions";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore } from "@/lib/store";
 import type { Expense } from "@/lib/types";
 
@@ -60,6 +62,14 @@ const EMPTY: Filters = {
 };
 
 export default function ExpensesPage() {
+  return (
+    <ScopeGate scopes={["expenses", "vendors"]}>
+      <ExpensesScreen />
+    </ScopeGate>
+  );
+}
+
+function ExpensesScreen() {
   const { db, currentUser, projectById, vendorById, userById, deleteExpense } = useStore();
   const user = currentUser!;
   const searchParams = useSearchParams();
@@ -270,106 +280,116 @@ export default function ExpensesPage() {
           />
         </Card>
       ) : (
-        <Card className="overflow-x-auto">
-          <table className="w-full min-w-[52rem] text-left text-[12px]">
-            <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Description</th>
-                <th className="px-4 py-2.5 font-medium">Project</th>
-                <th className="px-4 py-2.5 font-medium">Vendor</th>
-                <th className="px-4 py-2.5 font-medium">Date</th>
-                <th className="px-4 py-2.5 text-right font-medium">Amount</th>
-                <th className="px-4 py-2.5 font-medium">Status</th>
-                <th className="px-4 py-2.5 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((e) => {
-                const project = projectById(e.projectId);
-                const vendor = vendorById(e.vendorId);
-                const reviewer = e.reviewedBy ? userById(e.reviewedBy) : null;
-                const mine = project ? isProjectLeader(user, project) : false;
-                return (
-                  <tr
-                    key={e.id}
-                    className={
-                      "border-t border-line-soft align-top " +
-                      (e.id === highlightId ? "bg-brand/10" : "hover:bg-surface-2")
-                    }
-                  >
-                    <td className="px-4 py-3">
-                      <div className="max-w-72 text-ink">{e.description}</div>
-                      {e.attachmentName ? (
-                        <div className="mt-0.5 text-[10px] text-ink-faint">
-                          <AttachmentLink name={e.attachmentName} url={e.attachmentUrl} />
-                        </div>
-                      ) : null}
-                      {e.financeRemarks ? (
-                        <div className="mt-1.5 max-w-72 rounded border border-st-rejected/25 bg-st-rejected/10 px-2 py-1 text-[10px] text-st-rejected">
-                          {e.financeRemarks}
-                        </div>
-                      ) : null}
-                      {reviewer && e.reviewedAt ? (
-                        <div className="mt-1 text-[10px] text-ink-faint">
-                          {e.status} by {reviewer.fullName} ·{" "}
-                          {formatDate(e.reviewedAt.slice(0, 10))}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">
-                      {project ? (
-                        <Link
-                          href={`/projects/${project.id}`}
-                          className="inline-flex items-center gap-1.5 text-ink-muted hover:text-ink"
-                        >
-                          <span className="max-w-40 truncate">{project.name}</span>
-                        </Link>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">{vendor?.name ?? "—"}</td>
-                    <td className="px-4 py-3 text-ink-muted">
-                      {formatDate(e.expenseDate)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-ink">
-                      {formatINR(e.amount)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge className={EXPENSE_STATUS_STYLE[e.status]}>{e.status}</Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {mayReview && e.status === "Pending" ? (
-                          <Button size="sm" variant="primary" onClick={() => setReviewing(e)}>
-                            Verify
-                          </Button>
-                        ) : null}
-                        {/* Editable only while Pending (§8). */}
-                        {mine && e.status === "Pending" ? (
-                          <>
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                setEditing(e);
-                                setFormOpen(true);
-                              }}
-                            >
-                              <IconEdit size={13} />
-                            </Button>
-                            <Button size="sm" variant="danger" onClick={() => setDeleting(e)}>
-                              <IconTrash size={13} />
-                            </Button>
-                          </>
-                        ) : null}
-                      </div>
-                    </td>
+        <Paged
+          items={filtered}
+          noun="expenses"
+          resetKey={JSON.stringify(filters)}
+          // A notification links to one expense.
+          focus={(e) => e.id === highlightId}
+        >
+          {(rows) => (
+            <Card className="overflow-x-auto">
+              <table className="w-full min-w-[52rem] text-left text-[12px]">
+                <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Description</th>
+                    <th className="px-4 py-2.5 font-medium">Project</th>
+                    <th className="px-4 py-2.5 font-medium">Vendor</th>
+                    <th className="px-4 py-2.5 font-medium">Date</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+                    <th className="px-4 py-2.5 font-medium">Status</th>
+                    <th className="px-4 py-2.5 font-medium"></th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Card>
+                </thead>
+                <tbody>
+                  {rows.map((e) => {
+                    const project = projectById(e.projectId);
+                    const vendor = vendorById(e.vendorId);
+                    const reviewer = e.reviewedBy ? userById(e.reviewedBy) : null;
+                    const mine = project ? isProjectLeader(user, project) : false;
+                    return (
+                      <tr
+                        key={e.id}
+                        className={
+                          "border-t border-line-soft align-top " +
+                          (e.id === highlightId ? "bg-brand/10" : "hover:bg-surface-2")
+                        }
+                      >
+                        <td className="px-4 py-3">
+                          <div className="max-w-72 text-ink">{e.description}</div>
+                          {e.attachmentName ? (
+                            <div className="mt-0.5 text-[10px] text-ink-faint">
+                              <AttachmentLink name={e.attachmentName} url={e.attachmentUrl} />
+                            </div>
+                          ) : null}
+                          {e.financeRemarks ? (
+                            <div className="mt-1.5 max-w-72 rounded border border-st-rejected/25 bg-st-rejected/10 px-2 py-1 text-[10px] text-st-rejected">
+                              {e.financeRemarks}
+                            </div>
+                          ) : null}
+                          {reviewer && e.reviewedAt ? (
+                            <div className="mt-1 text-[10px] text-ink-faint">
+                              {e.status} by {reviewer.fullName} ·{" "}
+                              {formatDate(e.reviewedAt.slice(0, 10))}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3">
+                          {project ? (
+                            <Link
+                              href={`/projects/${project.id}`}
+                              className="inline-flex items-center gap-1.5 text-ink-muted hover:text-ink"
+                            >
+                              <span className="max-w-40 truncate">{project.name}</span>
+                            </Link>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-ink-muted">{vendor?.name ?? "—"}</td>
+                        <td className="px-4 py-3 text-ink-muted">
+                          {formatDate(e.expenseDate)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-ink">
+                          {formatINR(e.amount)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge className={EXPENSE_STATUS_STYLE[e.status]}>{e.status}</Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {mayReview && e.status === "Pending" ? (
+                              <Button size="sm" variant="primary" onClick={() => setReviewing(e)}>
+                                Verify
+                              </Button>
+                            ) : null}
+                            {/* Editable only while Pending (§8). */}
+                            {mine && e.status === "Pending" ? (
+                              <>
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditing(e);
+                                    setFormOpen(true);
+                                  }}
+                                >
+                                  <IconEdit size={13} />
+                                </Button>
+                                <Button size="sm" variant="danger" onClick={() => setDeleting(e)}>
+                                  <IconTrash size={13} />
+                                </Button>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </Paged>
       )}
 
       {formOpen ? (

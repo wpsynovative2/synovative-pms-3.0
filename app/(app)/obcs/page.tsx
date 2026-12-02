@@ -27,6 +27,7 @@ import {
   IconTrash,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Drawer, FullScreen } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import { ButtonLoader } from "@/components/ui/loader";
 import {
   Badge,
@@ -61,6 +62,7 @@ import {
   inListOrder,
 } from "@/lib/master-data";
 import { canConvertObc, canDeleteCrm, canManageCrm } from "@/lib/permissions";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore, type ObcInput } from "@/lib/store";
 import { OBC_STATUSES, isAllotted, obcProgress } from "@/lib/types";
 import type {
@@ -88,6 +90,14 @@ const obcLabel = (o: Obc) => o.zohoQuoteName.trim() || o.code;
  * A Super Admin, Admin or Manager then turns it into a real project.
  */
 export default function ObcsPage() {
+  return (
+    <ScopeGate scopes={["crm"]}>
+      <ObcsScreen />
+    </ScopeGate>
+  );
+}
+
+function ObcsScreen() {
   const { db, currentUser, companyById, clientById, propertyById, deleteObc } = useStore();
   const user = currentUser!;
   const params = useSearchParams();
@@ -220,78 +230,82 @@ export default function ObcsPage() {
           />
         </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
-              <thead className="bg-surface-2 text-[11px] tracking-wide text-ink-faint uppercase">
-                <tr>
-                  <th className="px-4 py-2.5 text-left font-medium">Quote</th>
-                  <th className="px-4 py-2.5 text-left font-medium">Company / client</th>
-                  <th className="px-4 py-2.5 text-left font-medium">Property</th>
-                  <th className="px-4 py-2.5 text-left font-medium">Allotment</th>
-                  <th className="px-4 py-2.5 text-left font-medium">Status</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((o) => (
-                  <tr key={o.id} className="border-t border-line-soft hover:bg-surface-2/60">
-                    <td className="px-4 py-2.5">
-                      <button
-                        onClick={() => setOpenId(o.id)}
-                        className="max-w-56 truncate font-medium text-ink hover:text-brand-bright"
-                      >
-                        {obcLabel(o)}
-                      </button>
-                      <div className="text-[11px] text-ink-faint">
-                        {o.code} · {formatDate(o.createdAt)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="truncate text-ink">
-                        {companyById(o.companyId)?.name ?? "—"}
-                      </div>
-                      <div className="truncate text-[11px] text-ink-faint">
-                        {clientById(o.clientId)?.fullName ?? "No client"}
-                      </div>
-                    </td>
-                    <td className="max-w-48 truncate px-4 py-2.5 text-ink-muted">
-                      {propertyById(o.propertyId)?.name ?? "—"}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <AllotmentCell obc={o} />
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <Badge className={OBC_STATUS_STYLE[o.status]}>
-                        {OBC_STATUS_LABEL[o.status]}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex justify-end gap-1">
-                        {mayManage ? (
-                          <Button
-                            size="sm"
-                            onClick={() => {
-                              setEditing(o);
-                              setFormOpen(true);
-                            }}
+        <Paged items={filtered} noun="OBCs" resetKey={`${query}|${status}`}>
+          {(rows) => (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px]">
+                  <thead className="bg-surface-2 text-[11px] tracking-wide text-ink-faint uppercase">
+                    <tr>
+                      <th className="px-4 py-2.5 text-left font-medium">Quote</th>
+                      <th className="px-4 py-2.5 text-left font-medium">Company / client</th>
+                      <th className="px-4 py-2.5 text-left font-medium">Property</th>
+                      <th className="px-4 py-2.5 text-left font-medium">Allotment</th>
+                      <th className="px-4 py-2.5 text-left font-medium">Status</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((o) => (
+                      <tr key={o.id} className="border-t border-line-soft hover:bg-surface-2/60">
+                        <td className="px-4 py-2.5">
+                          <button
+                            onClick={() => setOpenId(o.id)}
+                            className="max-w-56 truncate font-medium text-ink hover:text-brand-bright"
                           >
-                            <IconEdit size={13} />
-                          </Button>
-                        ) : null}
-                        {canDeleteCrm(user) ? (
-                          <Button size="sm" variant="danger" onClick={() => setDeleting(o)}>
-                            <IconTrash size={13} />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                            {obcLabel(o)}
+                          </button>
+                          <div className="text-[11px] text-ink-faint">
+                            {o.code} · {formatDate(o.createdAt)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="truncate text-ink">
+                            {companyById(o.companyId)?.name ?? "—"}
+                          </div>
+                          <div className="truncate text-[11px] text-ink-faint">
+                            {clientById(o.clientId)?.fullName ?? "No client"}
+                          </div>
+                        </td>
+                        <td className="max-w-48 truncate px-4 py-2.5 text-ink-muted">
+                          {propertyById(o.propertyId)?.name ?? "—"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <AllotmentCell obc={o} />
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <Badge className={OBC_STATUS_STYLE[o.status]}>
+                            {OBC_STATUS_LABEL[o.status]}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="flex justify-end gap-1">
+                            {mayManage ? (
+                              <Button
+                                size="sm"
+                                onClick={() => {
+                                  setEditing(o);
+                                  setFormOpen(true);
+                                }}
+                              >
+                                <IconEdit size={13} />
+                              </Button>
+                            ) : null}
+                            {canDeleteCrm(user) ? (
+                              <Button size="sm" variant="danger" onClick={() => setDeleting(o)}>
+                                <IconTrash size={13} />
+                              </Button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </Paged>
       )}
 
       {formOpen ? (

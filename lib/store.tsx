@@ -37,8 +37,11 @@ import {
   loadInvoiceTasks,
   loadTaskOpens,
   WEBSITE_CREDENTIAL_COLUMNS,
+  closeCollab,
   configRow,
+  loadNotificationPage,
   loadScopes,
+  openCollab,
   resetTaskSync,
   obcItemRow,
   obcServiceRow,
@@ -48,6 +51,7 @@ import {
   taskRow,
   templateItemRow,
   toNotification,
+  type NotificationQuery,
   type Scope,
   type ScopeFailure,
 } from "./data/db";
@@ -56,6 +60,7 @@ import { isSupabaseConfigured } from "./supabase/config";
 import type { ChangeEntityType, ChangeEntry } from "./change-log";
 import { isAllotted, isContentEmpty, isStmType, stampJourney } from "./types";
 import type {
+  AppNotification,
   Workstation,
   InventoryItem,
   InventoryEvent,
@@ -114,10 +119,11 @@ import type {
 /*
  * Client-side state for the signed-in user, backed by Supabase.
  *
- * Reads: on sign-in every scope the user may see is loaded (Row Level Security
- * decides what that is). Afterwards a scope is refetched when this user changes
- * it, when a notification arrives (someone else changed something relevant),
- * and when the tab regains focus — Realtime is used for notifications only (§19).
+ * Reads: on sign-in the core scopes are loaded, and every other scope the first
+ * time a screen reads it (Row Level Security decides what comes back). Afterwards
+ * a scope already read is refetched when this user changes it, when a
+ * notification arrives (someone else changed something relevant), and when the
+ * tab regains focus — Realtime is used for notifications only (§19).
  *
  * Writes: each mutation updates the screen straight away, then runs against
  * Supabase. Writes are queued so they reach the database in order; if one fails
@@ -181,9 +187,17 @@ interface State {
   auth: AuthStatus;
   userId: string | null;
   toasts: Toast[];
+  /** Scopes that have been read at least once, or could not be (a toast said so). */
+  loaded: ReadonlySet<Scope>;
 }
 
-const SERVER_STATE: State = { db: EMPTY_DB, auth: "starting", userId: null, toasts: [] };
+const SERVER_STATE: State = {
+  db: EMPTY_DB,
+  auth: "starting",
+  userId: null,
+  toasts: [],
+  loaded: new Set(),
+};
 let state: State = SERVER_STATE;
 
 const listeners = new Set<() => void>();
@@ -233,9 +247,25 @@ let lastTaskRefresh = 0;
 const TASK_REFRESH_AFTER_MS = 60_000;
 const FULL_REFRESH_AFTER_MS = 15 * 60_000;
 
+/** Scopes this session has read. No other is ever downloaded. */
+const wantedScopes = new Set<Scope>();
+
+/** Reads the given scopes again; one no screen has read yet is left for then. */
 function requestRefresh(scopes: Iterable<Scope>) {
-  for (const s of scopes) queuedScopes.add(s);
+  for (const s of scopes) if (wantedScopes.has(s)) queuedScopes.add(s);
   scheduleFlush();
+}
+
+/**
+ * A screen is reading this scope: download it if that has not happened yet.
+ * Called while rendering, so the request waits for the render to end - which
+ * also puts everything one screen reads into one round trip.
+ */
+function needScope(scope: Scope) {
+  if (wantedScopes.has(scope) || state.auth !== "signed-in") return;
+  wantedScopes.add(scope);
+  queuedScopes.add(scope);
+  queueMicrotask(scheduleFlush);
 }
 
 function scheduleFlush() {
@@ -278,8 +308,11 @@ async function flush() {
       for (const s of scopes) queuedScopes.add(s);
     } else if (state.userId) {
       // Whatever did load is applied; a scope that failed keeps what it had.
-      setDb({ ...state.db, ...data });
-      if (scopes.length === ALL_SCOPES.length && failures.length === 0) {
+      setState({
+        db: { ...state.db, ...data },
+        loaded: new Set([...state.loaded, ...scopes]),
+      });
+      if (failures.length === 0 && [...wantedScopes].every((s) => scopes.includes(s))) {
         lastFullRefresh = Date.now();
       }
       if (scopes.includes("tasks")) lastTaskRefresh = Date.now();
@@ -399,7 +432,11 @@ function subscribeToNotifications(userId: string) {
       (payload) => {
         const n = toNotification(payload.new as Record<string, unknown>);
         if (state.db.notifications.some((x) => x.id === n.id)) return;
-        setDb({ ...state.db, notifications: [n, ...state.db.notifications] });
+        setDb({
+          ...state.db,
+          notifications: [n, ...state.db.notifications],
+          unreadNotifications: state.db.unreadNotifications + (n.read ? 0 : 1),
+        });
         // A notification means someone changed work this user can see. Fetch
         // what that kind of change touches, not every scope that might.
         requestRefresh(NOTIFICATION_SCOPES[n.type] ?? ["tasks"]);
@@ -425,24 +462,27 @@ function resetSession() {
   channel?.unsubscribe();
   channel = null;
   queuedScopes.clear();
+  wantedScopes.clear();
   reportedFailures = "";
-  setState({ db: EMPTY_DB, auth: "signed-out", userId: null });
+  setState({ db: EMPTY_DB, auth: "signed-out", userId: null, loaded: new Set() });
 }
 
 /**
- * Scopes the first screen actually needs. The rest — expenses, vendors,
- * templates, notifications, links — arrive straight after in the background,
- * so signing in doesn't wait on tables the dashboard never reads.
+ * Scopes every screen needs, loaded on signing in. The rest are downloaded when
+ * a screen first reads them (SLICE_SCOPE): Supabase bills every byte, and most
+ * people never open most modules.
  */
 const CORE_SCOPES: Scope[] = ["master", "users", "projects", "tasks", "calendar"];
-const DEFERRED_SCOPES: Scope[] = ALL_SCOPES.filter((s) => !CORE_SCOPES.includes(s));
 
 /** Load this user's workspace and check their profile may use the app. */
 async function activate(userId: string): Promise<{ ok: boolean; error?: string }> {
   if (activating === userId) return { ok: true };
   activating = userId;
   resetTaskSync();
-  setState({ auth: "loading", userId });
+  queuedScopes.clear();
+  wantedScopes.clear();
+  for (const s of CORE_SCOPES) wantedScopes.add(s);
+  setState({ auth: "loading", userId, loaded: new Set() });
   try {
     // The core scopes are not optional: without users there is no way to tell
     // whether this login may be here at all, so a failure is fatal to sign-in.
@@ -460,11 +500,11 @@ async function activate(userId: string): Promise<{ ok: boolean; error?: string }
       resetSession();
       return { ok: false, error: "This account is deactivated." };
     }
-    setState({ db: full, auth: "signed-in", userId });
+    // All of it is fresh: coming back to the tab has nothing to catch up on yet.
+    lastFullRefresh = Date.now();
+    lastTaskRefresh = Date.now();
+    setState({ db: full, auth: "signed-in", userId, loaded: new Set(CORE_SCOPES) });
     subscribeToNotifications(userId);
-    // Everything else streams in behind the first render; the queue applies it
-    // only once no optimistic write is in flight.
-    requestRefresh(DEFERRED_SCOPES);
     return { ok: true };
   } catch (err) {
     resetSession();
@@ -508,6 +548,54 @@ async function init() {
     if (now - lastFullRefresh > FULL_REFRESH_AFTER_MS) requestRefresh(ALL_SCOPES);
     else if (now - lastTaskRefresh > TASK_REFRESH_AFTER_MS) requestRefresh(["tasks"]);
   });
+}
+
+/* ------------------------------------------------------ read on demand */
+
+/**
+ * The scope behind each slice that is not loaded on signing in. Reading the
+ * slice is what downloads it, so no page has to remember to ask. Comments and
+ * minutes are not here: they are read for one record at a time (watchCollab).
+ */
+const SLICE_SCOPE = {
+  expenses: "expenses",
+  vendors: "vendors",
+  projectTemplates: "templates",
+  taskTemplates: "templates",
+  notifications: "notifications",
+  unreadNotifications: "notifications",
+  linkGroups: "links",
+  operationalLinks: "links",
+  companies: "crm",
+  clients: "crm",
+  properties: "crm",
+  obcs: "crm",
+  contentEntries: "content",
+  websites: "websites",
+  websiteCredentials: "websites",
+  websiteRenewals: "websites",
+  invoices: "invoices",
+  invoiceCalls: "invoices",
+  invoiceLinks: "invoices",
+  customerContacts: "invoices",
+  workstations: "inventory",
+  inventoryItems: "inventory",
+} as const satisfies Partial<Record<keyof Database, Scope>>;
+
+/** `db` for the screens, where reading a slice downloads its scope. */
+function readOnDemand(db: Database): Database {
+  const out = { ...db };
+  for (const slice of Object.keys(SLICE_SCOPE) as (keyof typeof SLICE_SCOPE)[]) {
+    const value = db[slice];
+    Object.defineProperty(out, slice, {
+      enumerable: true,
+      get() {
+        needScope(SLICE_SCOPE[slice]);
+        return value;
+      },
+    });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------- admin API calls */
@@ -912,6 +1000,10 @@ interface StoreValue {
   taskOpensFor: (profileId: string, fromISO: string, toISO: string) => Promise<TaskOpen[]>;
   /** The last few changes on a project, task or piece (0047). */
   changeLogFor: (entityType: ChangeEntityType, entityId: string) => Promise<ChangeEntry[]>;
+  /** Asks for these scopes; true once they have arrived. See ScopeGate. */
+  scopesReady: (scopes: readonly Scope[]) => boolean;
+  /** Reads the comments and minutes of these records until the returned call. */
+  watchCollab: (ids: string[]) => () => void;
 
   saveProjectTemplate: (t: ProjectTemplate) => void;
   deleteProjectTemplate: (id: string) => void;
@@ -920,8 +1012,10 @@ interface StoreValue {
 
   updateCalendar: (patch: Partial<CalendarConfig>) => void;
 
-  markNotificationRead: (id: string) => void;
+  markNotificationRead: (n: AppNotification) => void;
   markAllNotificationsRead: () => void;
+  /** One page of the inbox, straight from the database. */
+  notificationPage: (query: NotificationQuery) => Promise<{ rows: AppNotification[]; total: number }>;
 
   createLink: (input: LinkInput) => void;
   updateLink: (id: string, input: LinkInput) => void;
@@ -2075,14 +2169,16 @@ const actions = {
 
   /* --------------------------------------------------- notifications */
 
-  markNotificationRead(id: string) {
+  markNotificationRead(n: AppNotification) {
+    if (n.read) return;
     void commit(
       [],
       (db) => ({
         ...db,
-        notifications: db.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+        notifications: db.notifications.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
+        unreadNotifications: Math.max(0, db.unreadNotifications - 1),
       }),
-      (c) => run(c.from("notifications").update({ read: true }).eq("id", id)),
+      (c) => run(c.from("notifications").update({ read: true }).eq("id", n.id)),
     );
   },
 
@@ -2093,6 +2189,7 @@ const actions = {
       (db) => ({
         ...db,
         notifications: db.notifications.map((n) => (n.userId === userId ? { ...n, read: true } : n)),
+        unreadNotifications: 0,
       }),
       (c) =>
         run(c.from("notifications").update({ read: true }).eq("profile_id", userId).eq("read", false)),
@@ -2619,6 +2716,20 @@ const activityActions = {
 
   async changeLogFor(entityType: ChangeEntityType, entityId: string): Promise<ChangeEntry[]> {
     return loadChangeLog(sb(), entityType, entityId);
+  },
+
+  async notificationPage(query: NotificationQuery) {
+    // Behind any write still queued, so one just marked read comes back read.
+    await chain;
+    return loadNotificationPage(sb(), query);
+  },
+
+  watchCollab(ids: string[]) {
+    if (openCollab(ids)) {
+      wantedScopes.add("collab");
+      requestRefresh(["collab"]);
+    }
+    return () => closeCollab(ids);
   },
 };
 
@@ -3818,7 +3929,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     void init();
   }, []);
 
-  const { db: everything, auth, userId, toasts } = snapshot;
+  const { db: everything, auth, userId, toasts, loaded } = snapshot;
 
   // Blueprints are taken out once here, so no page has to remember to.
   const { db, blueprints, allTasks } = useMemo(() => {
@@ -3828,14 +3939,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const split = splitBlueprints(everything.projects, marked);
     const hiddenTasks = new Set(split.blueprintTasks.map((t) => t.id));
     return {
-      db: {
+      db: readOnDemand({
         ...everything,
         projects: split.projects,
         tasks: split.tasks,
         contentEntries: everything.contentEntries.filter(
           (e) => !e.taskId || !hiddenTasks.has(e.taskId),
         ),
-      },
+      }),
       blueprints: { projects: split.blueprintProjects, tasks: split.blueprintTasks },
       // Blueprints included, for the lookups by id below.
       allTasks: marked,
@@ -3862,22 +3973,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (id: string) => allTasks.find((t) => t.id === id),
     [allTasks],
   );
-  const vendorById = useCallback((id: string) => db.vendors.find((v) => v.id === id), [db.vendors]);
+  // These read `everything`, not `db`: naming db.vendors here would download the
+  // vendors for every screen. Looking one up is what asks for them.
+  const { vendors, companies, clients, properties, obcs } = everything;
+  const vendorById = useCallback(
+    (id: string) => {
+      if (id) needScope("vendors");
+      return vendors.find((v) => v.id === id);
+    },
+    [vendors],
+  );
   const companyById = useCallback(
-    (id: string | null | undefined) => (id ? db.companies.find((x) => x.id === id) : undefined),
-    [db.companies],
+    (id: string | null | undefined) => {
+      if (!id) return undefined;
+      needScope("crm");
+      return companies.find((x) => x.id === id);
+    },
+    [companies],
   );
   const clientById = useCallback(
-    (id: string | null | undefined) => (id ? db.clients.find((x) => x.id === id) : undefined),
-    [db.clients],
+    (id: string | null | undefined) => {
+      if (!id) return undefined;
+      needScope("crm");
+      return clients.find((x) => x.id === id);
+    },
+    [clients],
   );
   const propertyById = useCallback(
-    (id: string | null | undefined) => (id ? db.properties.find((x) => x.id === id) : undefined),
-    [db.properties],
+    (id: string | null | undefined) => {
+      if (!id) return undefined;
+      needScope("crm");
+      return properties.find((x) => x.id === id);
+    },
+    [properties],
   );
   const obcById = useCallback(
-    (id: string | null | undefined) => (id ? db.obcs.find((x) => x.id === id) : undefined),
-    [db.obcs],
+    (id: string | null | undefined) => {
+      if (!id) return undefined;
+      needScope("crm");
+      return obcs.find((x) => x.id === id);
+    },
+    [obcs],
+  );
+
+  const scopesReady = useCallback(
+    (scopes: readonly Scope[]) => {
+      for (const s of scopes) needScope(s);
+      return scopes.every((s) => loaded.has(s));
+    },
+    [loaded],
   );
 
   const value = useMemo<StoreValue>(
@@ -3898,6 +4042,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       clientById,
       propertyById,
       obcById,
+      scopesReady,
       ...actions,
       ...linkActions,
       ...masterActions,
@@ -3921,6 +4066,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       clientById,
       propertyById,
       obcById,
+      scopesReady,
     ],
   );
 

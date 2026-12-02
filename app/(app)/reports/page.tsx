@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { StatusBadge } from "@/components/task/task-bits";
 import { TaskDetailDrawer } from "@/components/task/task-detail";
 import { Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   IconChart,
@@ -679,43 +680,47 @@ function BucketTasks({
       {rows.length === 0 ? (
         <EmptyState icon={<IconClock size={24} />} title="No tasks to show" />
       ) : (
-        <ul className="-mx-2 flex flex-col">
-          {rows.map(({ task, ms }) => {
-            const project = task.projectId ? projectById(task.projectId) : null;
-            const assignee = task.assigneeId ? userById(task.assigneeId) : undefined;
-            return (
-              <li key={task.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpenTask(task.id)}
-                  className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2 text-left transition-colors hover:bg-surface-2"
-                >
-                  <span className="flex min-w-48 flex-1 flex-col">
-                    <span className="truncate text-[13px] text-ink">
-                      {task.code ? `${task.code} ` : ""}
-                      {task.title}
-                    </span>
-                    <span className="truncate text-[11px] text-ink-faint">
-                      {project ? project.name : "Individual task"} · {task.department}
-                    </span>
-                  </span>
-                  {assignee ? (
-                    <span className="flex items-center gap-1.5 text-[12px] text-ink-muted">
-                      <Avatar name={assignee.fullName} size={20} />
-                      {assignee.fullName}
-                    </span>
-                  ) : (
-                    <span className="text-[12px] text-ink-faint">Unassigned</span>
-                  )}
-                  <StatusBadge status={task.status} task={task} />
-                  <span className="w-20 shrink-0 text-right font-mono text-[12px] text-ink">
-                    {formatDuration(ms)}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <Paged items={rows} noun="tasks">
+          {(page) => (
+            <ul className="-mx-2 flex flex-col">
+              {page.map(({ task, ms }) => {
+                const project = task.projectId ? projectById(task.projectId) : null;
+                const assignee = task.assigneeId ? userById(task.assigneeId) : undefined;
+                return (
+                  <li key={task.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTask(task.id)}
+                      className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2 text-left transition-colors hover:bg-surface-2"
+                    >
+                      <span className="flex min-w-48 flex-1 flex-col">
+                        <span className="truncate text-[13px] text-ink">
+                          {task.code ? `${task.code} ` : ""}
+                          {task.title}
+                        </span>
+                        <span className="truncate text-[11px] text-ink-faint">
+                          {project ? project.name : "Individual task"} · {task.department}
+                        </span>
+                      </span>
+                      {assignee ? (
+                        <span className="flex items-center gap-1.5 text-[12px] text-ink-muted">
+                          <Avatar name={assignee.fullName} size={20} />
+                          {assignee.fullName}
+                        </span>
+                      ) : (
+                        <span className="text-[12px] text-ink-faint">Unassigned</span>
+                      )}
+                      <StatusBadge status={task.status} task={task} />
+                      <span className="w-20 shrink-0 text-right font-mono text-[12px] text-ink">
+                        {formatDuration(ms)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Paged>
       )}
     </Modal>
   );

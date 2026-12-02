@@ -120,6 +120,7 @@ export const EMPTY_DB: Database = {
   taskTemplates: [],
   calendar: { holidays: [], workingOverrides: [] },
   notifications: [],
+  unreadNotifications: 0,
   linkGroups: [],
   operationalLinks: [],
   companies: [],
@@ -129,6 +130,7 @@ export const EMPTY_DB: Database = {
   contentEntries: [],
   comments: [],
   minutes: [],
+  collabRecords: [],
   websites: [],
   websiteCredentials: [],
   websiteRenewals: [],
@@ -140,8 +142,8 @@ export const EMPTY_DB: Database = {
   inventoryItems: [],
 };
 
-/** How many of the newest notifications the bell and inbox keep in memory. */
-const NOTIFICATION_LIMIT = 300;
+/** How many of the newest notifications the bell keeps in memory. */
+const NOTIFICATION_LIMIT = 50;
 /** PostgREST's default max rows per request. */
 const PAGE = 1000;
 
@@ -810,13 +812,46 @@ export function toNotification(r: Row): AppNotification {
 }
 
 async function loadNotifications(sb: SupabaseClient): Promise<Partial<Database>> {
-  const { data, error } = await sb
-    .from("notifications")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(NOTIFICATION_LIMIT);
+  const [newest, unread] = await Promise.all([
+    sb
+      .from("notifications")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(NOTIFICATION_LIMIT),
+    // Counted by the database: no rows come down for it.
+    sb.from("notifications").select("id", { count: "exact", head: true }).eq("read", false),
+  ]);
+  const error = newest.error ?? unread.error;
   if (error) throw new Error(`notifications: ${error.message}`);
-  return { notifications: (data as Row[]).map(toNotification) };
+  return {
+    notifications: (newest.data as Row[]).map(toNotification),
+    unreadNotifications: unread.count ?? 0,
+  };
+}
+
+export interface NotificationQuery {
+  /** Counted from 0. */
+  page: number;
+  size: number;
+  read: "all" | "unread" | "read";
+  type: AppNotification["type"] | "all";
+}
+
+/** One page of the inbox, newest first, and how many there are in all. */
+export async function loadNotificationPage(
+  sb: SupabaseClient,
+  { page, size, read, type }: NotificationQuery,
+): Promise<{ rows: AppNotification[]; total: number }> {
+  let query = sb.from("notifications").select("*", { count: "exact" });
+  if (read !== "all") query = query.eq("read", read === "read");
+  if (type !== "all") query = query.eq("type", type);
+  const { data, count, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(page * size, (page + 1) * size - 1);
+  // PGRST103: the page is past the end, because rows went since.
+  if (error && error.code !== "PGRST103") throw new Error(`notifications: ${error.message}`);
+  return { rows: ((data ?? []) as Row[]).map(toNotification), total: count ?? 0 };
 }
 
 async function loadLinks(sb: SupabaseClient): Promise<Partial<Database>> {
@@ -1037,10 +1072,33 @@ async function loadContent(sb: SupabaseClient): Promise<Partial<Database>> {
   return { contentEntries };
 }
 
+/** The records whose comments and minutes are on screen, and how many times over. */
+const openCollabRecords = new Map<string, number>();
+
+/** Notes records as open; true when any was not already, and so has to be read. */
+export function openCollab(ids: string[]): boolean {
+  let fresh = false;
+  for (const id of ids) {
+    const times = openCollabRecords.get(id) ?? 0;
+    if (times === 0) fresh = true;
+    openCollabRecords.set(id, times + 1);
+  }
+  return fresh;
+}
+
+export function closeCollab(ids: string[]) {
+  for (const id of ids) {
+    const times = openCollabRecords.get(id) ?? 0;
+    if (times > 1) openCollabRecords.set(id, times - 1);
+    else openCollabRecords.delete(id);
+  }
+}
+
 async function loadCollab(sb: SupabaseClient): Promise<Partial<Database>> {
+  const ids = [...openCollabRecords.keys()];
   const [commentRows, minuteRows] = await Promise.all([
-    fetchAll(sb, "comments", "created_at", "id"),
-    fetchAll(sb, "minutes", "meeting_date", "id"),
+    fetchIn(sb, "comments", "entity_id", ids, "created_at", "id"),
+    fetchIn(sb, "minutes", "entity_id", ids, "meeting_date", "id"),
   ]);
   const comments: Comment[] = commentRows.map((r) => ({
     id: str(r.id),
@@ -1064,7 +1122,7 @@ async function loadCollab(sb: SupabaseClient): Promise<Partial<Database>> {
     }))
     // Most recent meeting first.
     .reverse();
-  return { comments, minutes };
+  return { comments, minutes, collabRecords: ids };
 }
 
 /*

@@ -22,6 +22,7 @@ import {
   IconWhatsApp,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Drawer, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -39,6 +40,7 @@ import { SearchSelect } from "@/components/ui/selects";
 import { PARTY_STATUS_STYLE } from "@/lib/master-data";
 import { canDeleteCrm, canManageCrm, canViewClientsModule } from "@/lib/permissions";
 import { formatDate } from "@/lib/calendar";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore, type ClientInput } from "@/lib/store";
 import { CLIENT_ROLES, type Client, type ClientRole, type PartyStatus } from "@/lib/types";
 
@@ -68,7 +70,11 @@ export default function ClientsPage() {
       </Card>
     );
   }
-  return <ClientsScreen />;
+  return (
+    <ScopeGate scopes={["crm"]}>
+      <ClientsScreen />
+    </ScopeGate>
+  );
 }
 
 function ClientsScreen() {
@@ -292,85 +298,93 @@ function ClientsScreen() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((c) => {
-            const company = companyById(c.companyId);
-            const properties = db.properties.filter((p) => p.clientIds.includes(c.id));
-            return (
-              <Card key={c.id} className="flex flex-col p-4">
-                <div className="flex items-start gap-2.5">
-                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
-                    <IconContact size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <button
-                      onClick={() => setOpenId(c.id)}
-                      className="block max-w-full truncate text-left text-[14px] font-semibold text-ink hover:text-brand-bright"
+        <Paged
+          items={filtered}
+          noun="clients"
+          resetKey={[query, companyId, propertyId, role, status, contact].join("|")}
+        >
+          {(rows) => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rows.map((c) => {
+                const company = companyById(c.companyId);
+                const properties = db.properties.filter((p) => p.clientIds.includes(c.id));
+                return (
+                  <Card key={c.id} className="flex flex-col p-4">
+                    <div className="flex items-start gap-2.5">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
+                        <IconContact size={17} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          onClick={() => setOpenId(c.id)}
+                          className="block max-w-full truncate text-left text-[14px] font-semibold text-ink hover:text-brand-bright"
+                        >
+                          {c.fullName}
+                        </button>
+                        <p className="truncate text-[11px] text-ink-faint">
+                          {c.designation || "No designation"}
+                        </p>
+                      </div>
+                      <Badge className={PARTY_STATUS_STYLE[c.status]}>{c.status}</Badge>
+                    </div>
+
+                    <Link
+                      href={`/companies?company=${c.companyId}`}
+                      className="mt-3 inline-flex items-center gap-1.5 text-[12px] text-brand-bright hover:underline"
                     >
-                      {c.fullName}
-                    </button>
-                    <p className="truncate text-[11px] text-ink-faint">
-                      {c.designation || "No designation"}
-                    </p>
-                  </div>
-                  <Badge className={PARTY_STATUS_STYLE[c.status]}>{c.status}</Badge>
-                </div>
+                      <IconCrane size={13} /> {company?.name ?? "Unknown company"}
+                    </Link>
 
-                <Link
-                  href={`/companies?company=${c.companyId}`}
-                  className="mt-3 inline-flex items-center gap-1.5 text-[12px] text-brand-bright hover:underline"
-                >
-                  <IconCrane size={13} /> {company?.name ?? "Unknown company"}
-                </Link>
+                    <dl className="mt-2.5 space-y-1.5 text-[12px]">
+                      <div className="flex gap-2">
+                        <dt className="w-20 shrink-0 text-ink-faint">Mobile</dt>
+                        <dd className="min-w-0 truncate text-ink-muted">{c.mobile || "—"}</dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-20 shrink-0 text-ink-faint">Email</dt>
+                        <dd className="min-w-0 truncate text-ink-muted">{c.email || "—"}</dd>
+                      </div>
+                    </dl>
 
-                <dl className="mt-2.5 space-y-1.5 text-[12px]">
-                  <div className="flex gap-2">
-                    <dt className="w-20 shrink-0 text-ink-faint">Mobile</dt>
-                    <dd className="min-w-0 truncate text-ink-muted">{c.mobile || "—"}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="w-20 shrink-0 text-ink-faint">Email</dt>
-                    <dd className="min-w-0 truncate text-ink-muted">{c.email || "—"}</dd>
-                  </div>
-                </dl>
-
-                <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
-                  {c.role ? <Badge>{c.role}</Badge> : null}
-                  <Badge>{properties.length} properties</Badge>
-                  <div className="ml-auto flex gap-1">
-                    {c.whatsapp ? (
-                      <a
-                        href={`https://wa.me/${c.whatsapp.replace(/[^\d]/g, "")}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Message on WhatsApp"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-muted hover:text-ink"
-                      >
-                        <IconWhatsApp size={14} />
-                      </a>
-                    ) : null}
-                    {mayManage ? (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditing(c);
-                          setFormOpen(true);
-                        }}
-                      >
-                        <IconEdit size={13} />
-                      </Button>
-                    ) : null}
-                    {canDeleteCrm(user) ? (
-                      <Button size="sm" variant="danger" onClick={() => setDeleting(c)}>
-                        <IconTrash size={13} />
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+                    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
+                      {c.role ? <Badge>{c.role}</Badge> : null}
+                      <Badge>{properties.length} properties</Badge>
+                      <div className="ml-auto flex gap-1">
+                        {c.whatsapp ? (
+                          <a
+                            href={`https://wa.me/${c.whatsapp.replace(/[^\d]/g, "")}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Message on WhatsApp"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-muted hover:text-ink"
+                          >
+                            <IconWhatsApp size={14} />
+                          </a>
+                        ) : null}
+                        {mayManage ? (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setEditing(c);
+                              setFormOpen(true);
+                            }}
+                          >
+                            <IconEdit size={13} />
+                          </Button>
+                        ) : null}
+                        {canDeleteCrm(user) ? (
+                          <Button size="sm" variant="danger" onClick={() => setDeleting(c)}>
+                            <IconTrash size={13} />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </Paged>
       )}
 
       {formOpen ? (

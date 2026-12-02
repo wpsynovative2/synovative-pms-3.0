@@ -295,7 +295,14 @@ interface FormState {
   is3d: boolean | null;
 }
 
-export function ProjectFormModal({
+export function ProjectFormModal(props: React.ComponentProps<typeof ProjectForm>) {
+  const { scopesReady } = useStore();
+  // The form opens with the company matched from its list, so that comes first.
+  if (!scopesReady(["crm"])) return null;
+  return <ProjectForm {...props} />;
+}
+
+function ProjectForm({
   open,
   onClose,
   project,

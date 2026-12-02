@@ -11,6 +11,7 @@ import {
   IconTrash,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Paged, groupsOnPage } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/primitives";
 import { SearchSelect } from "@/components/ui/selects";
 import { canManageLinks } from "@/lib/permissions";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore, type LinkInput } from "@/lib/store";
 import type { LinkGroup, OperationalLink } from "@/lib/types";
 
@@ -61,8 +63,20 @@ function isValidUrl(value: string): boolean {
   }
 }
 
+/** What a group adds to the paged list: its links, or itself when it has none. */
+const pageItems = ({ group, links }: { group: LinkGroup; links: OperationalLink[] }) =>
+  links.length ? links : [group];
+
 /** Shared Google Drive folders and files, kept in named groups. */
 export default function OperationalLinksPage() {
+  return (
+    <ScopeGate scopes={["links"]}>
+      <OperationalLinksScreen />
+    </ScopeGate>
+  );
+}
+
+function OperationalLinksScreen() {
   const { db, currentUser, deleteLink, deleteLinkGroup, showToast } = useStore();
   const user = currentUser!;
   const mayManage = canManageLinks(user);
@@ -172,97 +186,109 @@ export default function OperationalLinksPage() {
           <EmptyState icon={<IconLink size={30} />} title="Nothing matches that search" />
         </Card>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          {visible.map(({ group, links }) => (
-            <Card key={group.id} className="overflow-hidden">
-              <div className="flex items-center gap-2.5 border-b border-line-soft px-4 py-3">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
-                  <IconFolder size={16} />
-                </span>
-                <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">
-                  {group.name}
-                </h2>
-                <Badge>{(linksByGroup.get(group.id) ?? []).length}</Badge>
-                {mayManage ? (
-                  <div className="flex shrink-0 gap-1">
-                    <IconButton
-                      label={`Add a link to ${group.name}`}
-                      onClick={() => setLinkForm({ groupId: group.id })}
-                    >
-                      <IconPlus size={14} />
-                    </IconButton>
-                    <IconButton label="Rename group" onClick={() => setRenaming(group)}>
-                      <IconEdit size={14} />
-                    </IconButton>
-                    <IconButton label="Delete group" onClick={() => setDeletingGroup(group)}>
-                      <IconTrash size={14} />
-                    </IconButton>
-                  </div>
-                ) : null}
-              </div>
-
-              {links.length === 0 ? (
-                <p className="px-4 py-5 text-center text-[12px] text-ink-faint">
-                  No links in this group yet.
-                </p>
-              ) : (
-                <ul>
-                  {links.map((link) => (
-                    <li
-                      key={link.id}
-                      className="group flex items-center gap-3 border-b border-line-soft px-4 py-2.5 last:border-0 hover:bg-surface-2"
-                    >
-                      <span className="w-14 shrink-0">
-                        <span className="inline-flex max-w-full truncate rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                          {linkKind(link.url)}
-                        </span>
-                      </span>
-                      <a
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-w-0 flex-1"
-                        title={link.url}
-                      >
-                        <span className="block truncate text-[13px] font-medium text-ink group-hover:text-ink-strong">
-                          {link.name}
-                        </span>
-                        <span className="block truncate text-[11px] text-ink-faint">
-                          {link.url.replace(/^https?:\/\//, "")}
-                        </span>
-                      </a>
+        <Paged<LinkGroup | OperationalLink>
+          // A group with no links still takes its place in the list.
+          items={visible.flatMap(pageItems)}
+          noun="links"
+          resetKey={query}
+        >
+          {(page) => (
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              {groupsOnPage(visible, pageItems, page).map(({ group: { group, links: all }, rows }) => {
+                const links = all.filter((l) => rows.includes(l));
+                return (
+                <Card key={group.id} className="overflow-hidden">
+                  <div className="flex items-center gap-2.5 border-b border-line-soft px-4 py-3">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand-ink">
+                      <IconFolder size={16} />
+                    </span>
+                    <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">
+                      {group.name}
+                    </h2>
+                    <Badge>{(linksByGroup.get(group.id) ?? []).length}</Badge>
+                    {mayManage ? (
                       <div className="flex shrink-0 gap-1">
-                        <IconButton label="Copy link" onClick={() => void copy(link.url)}>
-                          <IconCopy size={14} />
-                        </IconButton>
-                        <a
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${link.name}`}
-                          title="Open in a new tab"
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink"
+                        <IconButton
+                          label={`Add a link to ${group.name}`}
+                          onClick={() => setLinkForm({ groupId: group.id })}
                         >
-                          <IconExternal size={14} />
-                        </a>
-                        {mayManage ? (
-                          <>
-                            <IconButton label="Edit link" onClick={() => setLinkForm({ link })}>
-                              <IconEdit size={14} />
-                            </IconButton>
-                            <IconButton label="Delete link" onClick={() => setDeletingLink(link)}>
-                              <IconTrash size={14} />
-                            </IconButton>
-                          </>
-                        ) : null}
+                          <IconPlus size={14} />
+                        </IconButton>
+                        <IconButton label="Rename group" onClick={() => setRenaming(group)}>
+                          <IconEdit size={14} />
+                        </IconButton>
+                        <IconButton label="Delete group" onClick={() => setDeletingGroup(group)}>
+                          <IconTrash size={14} />
+                        </IconButton>
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ))}
-        </div>
+                    ) : null}
+                  </div>
+
+                  {links.length === 0 ? (
+                    <p className="px-4 py-5 text-center text-[12px] text-ink-faint">
+                      No links in this group yet.
+                    </p>
+                  ) : (
+                    <ul>
+                      {links.map((link) => (
+                        <li
+                          key={link.id}
+                          className="group flex items-center gap-3 border-b border-line-soft px-4 py-2.5 last:border-0 hover:bg-surface-2"
+                        >
+                          <span className="w-14 shrink-0">
+                            <span className="inline-flex max-w-full truncate rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                              {linkKind(link.url)}
+                            </span>
+                          </span>
+                          <a
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-w-0 flex-1"
+                            title={link.url}
+                          >
+                            <span className="block truncate text-[13px] font-medium text-ink group-hover:text-ink-strong">
+                              {link.name}
+                            </span>
+                            <span className="block truncate text-[11px] text-ink-faint">
+                              {link.url.replace(/^https?:\/\//, "")}
+                            </span>
+                          </a>
+                          <div className="flex shrink-0 gap-1">
+                            <IconButton label="Copy link" onClick={() => void copy(link.url)}>
+                              <IconCopy size={14} />
+                            </IconButton>
+                            <a
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Open ${link.name}`}
+                              title="Open in a new tab"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink"
+                            >
+                              <IconExternal size={14} />
+                            </a>
+                            {mayManage ? (
+                              <>
+                                <IconButton label="Edit link" onClick={() => setLinkForm({ link })}>
+                                  <IconEdit size={14} />
+                                </IconButton>
+                                <IconButton label="Delete link" onClick={() => setDeletingLink(link)}>
+                                  <IconTrash size={14} />
+                                </IconButton>
+                              </>
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+                );
+              })}
+            </div>
+          )}
+        </Paged>
       )}
 
       {linkForm && mayManage ? (

@@ -39,6 +39,8 @@ import {
   formatMoney,
 } from "@/lib/invoices";
 import { canManageInvoices, canViewInvoices } from "@/lib/permissions";
+import { Paged } from "@/components/ui/paged";
+import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore } from "@/lib/store";
 
 /*
@@ -70,7 +72,11 @@ export default function InvoicesPage() {
       </Card>
     );
   }
-  return <Invoices />;
+  return (
+    <ScopeGate scopes={["invoices"]}>
+      <Invoices />
+    </ScopeGate>
+  );
 }
 
 function Invoices() {
@@ -127,6 +133,7 @@ function Invoices() {
   const shown = list.filter(grouping.keeps);
   const groups = grouping.by ? groupInvoices(shown, grouping.by) : [];
 
+  const filterKey = [query, status, link, salesperson, age].join("|");
   const filtered =
     !!query.trim() || status !== "all" || link !== "any" || salesperson !== "all" || age !== "any";
   const statusCounts = useMemo(() => {
@@ -306,12 +313,16 @@ function Invoices() {
             </Card>
           ) : (
             !grouping.by ? (
-              <Card>
-                <InvoiceTable invoices={list} projects={projects} onOpen={setOpenId} />
-              </Card>
+              <Paged items={list} noun="invoices" resetKey={filterKey}>
+                {(rows) => (
+                  <Card>
+                    <InvoiceTable invoices={rows} projects={projects} onOpen={setOpenId} />
+                  </Card>
+                )}
+              </Paged>
             ) : (
-              <InvoiceGroups groups={groups} grouping={grouping}>
-                {(g) => <InvoiceTable invoices={g.invoices} projects={projects} onOpen={setOpenId} />}
+              <InvoiceGroups groups={groups} grouping={grouping} resetKey={filterKey}>
+                {(rows) => <InvoiceTable invoices={rows} projects={projects} onOpen={setOpenId} />}
               </InvoiceGroups>
             )
           )}

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/primitives";
 import { formatDate } from "@/lib/calendar";
 import { canCreateThreeDProjects, canViewThreeD, visibleProjects } from "@/lib/permissions";
+import { Paged } from "@/components/ui/paged";
 import { useStore } from "@/lib/store";
 
 /*
@@ -86,37 +87,41 @@ export default function ThreeDProjectsPage() {
           />
         </Card>
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {projects.map((p) => {
-            const tasks = db.tasks.filter((t) => t.projectId === p.id && t.kind === "standard");
-            const approved = tasks.filter((t) => t.status === "Approved").length;
-            const groups = db.taskGroups.filter((g) => g.projectId === p.id && !g.parentId).length;
-            return (
-              <Link key={p.id} href={`/3d-projects/${p.id}`}>
-                <Card className="flex flex-wrap items-center gap-x-5 gap-y-2 p-4 transition-colors hover:border-brand-bright/40">
-                  <span className="flex min-w-52 flex-1 flex-col gap-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium text-ink">{p.name}</span>
-                      {p.stepByStep ? <Badge>SBS</Badge> : null}
-                    </span>
-                    <span className="text-[11px] text-ink-faint">
-                      {p.status} · due {formatDate(p.deadline)}
-                    </span>
-                  </span>
-                  <span className="text-[12px] text-ink-muted">
-                    {groups} group{groups === 1 ? "" : "s"}
-                  </span>
-                  <span className="flex w-44 items-center gap-2.5">
-                    <ProgressBar value={tasks.length ? (approved / tasks.length) * 100 : 0} />
-                    <span className="shrink-0 text-[12px] text-ink-muted">
-                      {approved}/{tasks.length}
-                    </span>
-                  </span>
-                </Card>
-              </Link>
-            );
-          })}
-        </div>
+        <Paged items={projects} noun="3D projects" resetKey={query}>
+          {(rows) => (
+            <div className="flex flex-col gap-2.5">
+              {rows.map((p) => {
+                const tasks = db.tasks.filter((t) => t.projectId === p.id && t.kind === "standard");
+                const approved = tasks.filter((t) => t.status === "Approved").length;
+                const groups = db.taskGroups.filter((g) => g.projectId === p.id && !g.parentId).length;
+                return (
+                  <Link key={p.id} href={`/3d-projects/${p.id}`}>
+                    <Card className="flex flex-wrap items-center gap-x-5 gap-y-2 p-4 transition-colors hover:border-brand-bright/40">
+                      <span className="flex min-w-52 flex-1 flex-col gap-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-medium text-ink">{p.name}</span>
+                          {p.stepByStep ? <Badge>SBS</Badge> : null}
+                        </span>
+                        <span className="text-[11px] text-ink-faint">
+                          {p.status} · due {formatDate(p.deadline)}
+                        </span>
+                      </span>
+                      <span className="text-[12px] text-ink-muted">
+                        {groups} group{groups === 1 ? "" : "s"}
+                      </span>
+                      <span className="flex w-44 items-center gap-2.5">
+                        <ProgressBar value={tasks.length ? (approved / tasks.length) * 100 : 0} />
+                        <span className="shrink-0 text-[12px] text-ink-muted">
+                          {approved}/{tasks.length}
+                        </span>
+                      </span>
+                    </Card>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </Paged>
       )}
 
       {creating ? <ProjectFormModal open threeD onClose={() => setCreating(false)} /> : null}

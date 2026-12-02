@@ -97,7 +97,16 @@ interface FormState {
   generalNotes: string;
 }
 
-export function TaskFormModal({
+export function TaskFormModal(props: React.ComponentProps<typeof TaskForm>) {
+  const { scopesReady } = useStore();
+  // A content task opens on what its pieces say now, so they have to be here
+  // first: saving without them would put the pieces back to what was planned.
+  const source = props.task ?? props.copyOf;
+  if (source?.kind === "content" && !scopesReady(["content"])) return null;
+  return <TaskForm {...props} />;
+}
+
+function TaskForm({
   open,
   onClose,
   task,

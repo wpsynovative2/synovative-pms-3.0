@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { IconEdit, IconPlus, IconTrash, IconUser, IconUsers } from "@/components/ui/icons";
 import { ButtonLoader } from "@/components/ui/loader";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Paged } from "@/components/ui/paged";
 import {
   Avatar,
   Badge,
@@ -160,123 +161,127 @@ export default function UsersPage() {
           <EmptyState icon={<IconUsers size={30} />} title="No users match these filters" />
         </Card>
       ) : (
-        <Card className="overflow-x-auto">
-          <table className="w-full min-w-[48rem] text-left text-[12px]">
-            <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Name</th>
-                <th className="px-4 py-2.5 font-medium">Role</th>
-                <th className="px-4 py-2.5 font-medium">Department(s)</th>
-                <th className="px-4 py-2.5 font-medium">Workload</th>
-                <th className="px-4 py-2.5 font-medium">Status</th>
-                <th className="px-4 py-2.5 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((u) => (
-                <tr
-                  key={u.id}
-                  // The row opens the person's work: their projects and tasks.
-                  onClick={() => router.push(`/users/${u.id}`)}
-                  className="cursor-pointer border-t border-line-soft hover:bg-surface-2"
-                >
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <Avatar name={u.fullName} size={30} />
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] text-ink hover:text-brand-bright">
-                          {u.fullName}
-                        </div>
-                        <div className="truncate text-[11px] text-ink-faint">{u.email}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge
-                      className={cx(
-                        u.role === "super_admin" &&
-                          "border-brand-bright/40 bg-brand/25 text-brand-ink",
-                      )}
+        <Paged items={filtered} noun="users" resetKey={`${query}|${roleFilter}|${departmentFilter}`}>
+          {(rows) => (
+            <Card className="overflow-x-auto">
+              <table className="w-full min-w-[48rem] text-left text-[12px]">
+                <thead className="bg-surface-2 text-[10px] tracking-wide text-ink-faint uppercase">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Name</th>
+                    <th className="px-4 py-2.5 font-medium">Role</th>
+                    <th className="px-4 py-2.5 font-medium">Department(s)</th>
+                    <th className="px-4 py-2.5 font-medium">Workload</th>
+                    <th className="px-4 py-2.5 font-medium">Status</th>
+                    <th className="px-4 py-2.5 font-medium"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((u) => (
+                    <tr
+                      key={u.id}
+                      // The row opens the person's work: their projects and tasks.
+                      onClick={() => router.push(`/users/${u.id}`)}
+                      className="cursor-pointer border-t border-line-soft hover:bg-surface-2"
                     >
-                      {ROLE_LABEL[u.role]}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex max-w-64 flex-wrap gap-1">
-                      {u.departments.map((d) => (
-                        <span
-                          key={d}
-                          className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-muted"
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar name={u.fullName} size={30} />
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] text-ink hover:text-brand-bright">
+                              {u.fullName}
+                            </div>
+                            <div className="truncate text-[11px] text-ink-faint">{u.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge
+                          className={cx(
+                            u.role === "super_admin" &&
+                              "border-brand-bright/40 bg-brand/25 text-brand-ink",
+                          )}
                         >
-                          {d}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">
-                    {taskCount(u)} task{taskCount(u) === 1 ? "" : "s"}
-                    {leadCount(u) > 0 ? (
-                      <span className="block text-[10px] text-ink-faint">
-                        Leads {leadCount(u)} project{leadCount(u) === 1 ? "" : "s"}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3">
-                    {u.active ? (
-                      <Badge className="border-st-approved/30 bg-st-approved/15 text-st-approved">
-                        Active
-                      </Badge>
-                    ) : (
-                      <Badge className="border-line bg-surface-3 text-ink-faint">
-                        Deactivated
-                      </Badge>
-                    )}
-                    <div className="mt-1 text-[10px] text-ink-faint">
-                      Since {formatDate(u.createdAt.slice(0, 10))}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1.5">
-                      {/* Seniority decides this: an HR Admin can't touch an
-                          Admin or a Super Admin, an Admin can't touch a Super
-                          Admin (§4.2). */}
-                      {canEditUser(user, u) ? (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setEditing(u);
-                            setFormOpen(true);
-                          }}
-                        >
-                          <IconEdit size={13} />
-                        </Button>
-                      ) : null}
-                      {canEditUser(user, u) && u.id !== user.id ? (
-                        <Button
-                          size="sm"
-                          onClick={async () => {
-                            const r = await updateUser(u.id, { active: !u.active });
-                            if (r.ok) {
-                              showToast(`${u.fullName} ${u.active ? "deactivated" : "reactivated"}.`, "success");
-                            } else showToast(r.error ?? "Couldn't update the account.");
-                          }}
-                        >
-                          {u.active ? "Deactivate" : "Reactivate"}
-                        </Button>
-                      ) : null}
-                      {/* Hard delete is Super Admin only (§4.2). */}
-                      {canDeleteUser(user, u) ? (
-                        <Button size="sm" variant="danger" onClick={() => setDeleting(u)}>
-                          <IconTrash size={13} />
-                        </Button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+                          {ROLE_LABEL[u.role]}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex max-w-64 flex-wrap gap-1">
+                          {u.departments.map((d) => (
+                            <span
+                              key={d}
+                              className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-muted"
+                            >
+                              {d}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted">
+                        {taskCount(u)} task{taskCount(u) === 1 ? "" : "s"}
+                        {leadCount(u) > 0 ? (
+                          <span className="block text-[10px] text-ink-faint">
+                            Leads {leadCount(u)} project{leadCount(u) === 1 ? "" : "s"}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3">
+                        {u.active ? (
+                          <Badge className="border-st-approved/30 bg-st-approved/15 text-st-approved">
+                            Active
+                          </Badge>
+                        ) : (
+                          <Badge className="border-line bg-surface-3 text-ink-faint">
+                            Deactivated
+                          </Badge>
+                        )}
+                        <div className="mt-1 text-[10px] text-ink-faint">
+                          Since {formatDate(u.createdAt.slice(0, 10))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* Seniority decides this: an HR Admin can't touch an
+                              Admin or a Super Admin, an Admin can't touch a Super
+                              Admin (§4.2). */}
+                          {canEditUser(user, u) ? (
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                setEditing(u);
+                                setFormOpen(true);
+                              }}
+                            >
+                              <IconEdit size={13} />
+                            </Button>
+                          ) : null}
+                          {canEditUser(user, u) && u.id !== user.id ? (
+                            <Button
+                              size="sm"
+                              onClick={async () => {
+                                const r = await updateUser(u.id, { active: !u.active });
+                                if (r.ok) {
+                                  showToast(`${u.fullName} ${u.active ? "deactivated" : "reactivated"}.`, "success");
+                                } else showToast(r.error ?? "Couldn't update the account.");
+                              }}
+                            >
+                              {u.active ? "Deactivate" : "Reactivate"}
+                            </Button>
+                          ) : null}
+                          {/* Hard delete is Super Admin only (§4.2). */}
+                          {canDeleteUser(user, u) ? (
+                            <Button size="sm" variant="danger" onClick={() => setDeleting(u)}>
+                              <IconTrash size={13} />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </Paged>
       )}
 
       <Card className="px-4 py-3 text-[11px] leading-relaxed text-ink-faint">

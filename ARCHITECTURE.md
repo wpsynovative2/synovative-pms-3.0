@@ -88,9 +88,10 @@ app/
     zoho/quotes/        reads one quote for the OBC form
     zoho/invoices/      Zoho Books invoices: sync, fetch / refetch, PDF
 components/
-  layout/               app shell, toaster, setup notice, first-sign-in
+  layout/               app shell, scope gate, toaster, setup notice, first-sign-in
   ui/                   design system: primitives, selects, modal, popover,
-                        date-picker, rich-text, recurrence-picker, loader, icons
+                        date-picker, rich-text, recurrence-picker, paged, loader,
+                        icons
   task/                 task list, detail, form, dialogs, timer controls
   project/project-form.tsx
   expense/, content/, collab/, three-d/
@@ -222,7 +223,7 @@ the only place that writes to Supabase from the browser.
 
 **Reads are scoped, and scopes fail independently.** `loadScopes` settles each
 scope on its own and returns `{ data, failures }` rather than throwing. This
-matters: a refresh asks for every deferred scope at once, so when it was a
+matters: a refresh asks for every scope in use at once, so when it was a
 plain `Promise.all` one unreadable table (a migration not yet run) emptied
 Companies, Clients, Properties, OBCs, Expenses, Vendors and Templates along
 with it — indistinguishable from data loss. A broken scope now keeps whatever
@@ -232,9 +233,27 @@ migration is probably pending. Repeat failures are reported once.
 `Scope` in [`lib/data/db.ts`](lib/data/db.ts) groups
 tables that change together: `master`, `users`, `projects`, `tasks`,
 `expenses`, `vendors`, `templates`, `calendar`, `notifications`, `links`,
-`crm`, `content`, `collab`. On sign-in the `CORE_SCOPES` load first
-(`master, users, projects, tasks, calendar`) and the rest stream in behind the
-first render. A save refetches only the scopes it touched.
+`crm`, `content`, `collab`, `websites`, `invoices`, `inventory`. A save
+refetches only the scopes it touched.
+
+**A scope is downloaded when a screen first reads it, because egress is
+billed.** Signing in loads `CORE_SCOPES` only (`master, users, projects, tasks,
+calendar`). Every other slice of `db` is a getter (`SLICE_SCOPE`,
+`readOnDemand`): reading `db.vendors`, or calling `vendorById` and the like,
+asks for its scope, and no scope nobody has read is ever refreshed. A new slice
+outside the core scopes must be added to `SLICE_SCOPE`. Three rules follow:
+
+- A slice reads as **empty until it arrives**. A module page sits inside
+  [`ScopeGate`](components/layout/scope-gate.tsx), which shows the loader until
+  its scopes are in. A form whose initial state comes from such a slice, or a
+  check that reads one before saving, must wait for `scopesReady([...])` too
+  (`TaskFormModal`, `ProjectFormModal`, `SubmitDialog`) — otherwise it saves
+  what it saw before the data came.
+- Do not read a slice before you need it, and do not spread `db` in a
+  component: either one downloads the scope for everyone who opens the screen.
+- Comments and minutes are read per record, while it is on screen:
+  `watchCollab([id])` in an effect, then `db.collabRecords` says which ones
+  `db.comments` and `db.minutes` hold.
 
 **Writes are optimistic and ordered.** Every mutation calls:
 
@@ -252,7 +271,7 @@ drift apart.
 **Refreshes.** After your own saves; when a Realtime notification arrives
 (meaning someone else changed work you can see), for the scopes that kind of
 notification touches (`NOTIFICATION_SCOPES`); and on tab focus — tasks after a
-minute away, everything after fifteen. Realtime is subscribed **for the current
+minute away, everything in use after fifteen. Realtime is subscribed **for the current
 user's notifications only** — a free-tier budget decision (§19).
 
 **The tasks scope is synced by version (`0031`), because egress is billed.**
@@ -279,7 +298,9 @@ The snake_case ⇄ camelCase bridge, plus:
   columns that actually changed.
 - Row writers (`projectRow`, `taskRow`, `obcItemRow`, `seriesColumns`, …).
 
-Notifications are capped at the newest 300 in memory.
+The store holds the newest 50 notifications, for the bell, and a count of the
+unread ones. The inbox reads its own pages from the database
+(`notificationPage`).
 
 ---
 
@@ -622,6 +643,14 @@ it works in a button label or on a boot screen. The module deliberately does
 **not** import from `primitives.tsx`: primitives is a `"use client"` module, and
 everything it exports becomes a client reference, which would break the
 server-rendered `app/(app)/loading.tsx`.
+
+**Lists are paged.** 50 rows at a time, or 75 or 100 if the reader picks it:
+[`components/ui/paged.tsx`](components/ui/paged.tsx). `Paged` takes the whole
+filtered list and renders one page of it; give it the filters in force as
+`resetKey` so a change starts again from page one, and `focus` when a link leads
+to one row. A grouped list pages by its rows with `groupsOnPage`. Totals, counts
+and "select all" stay over the whole list, not the page. `Pager` on its own is
+for a list read from the database a page at a time.
 
 **Dates and durations** always go through `formatDate` / `formatDuration` /
 `DurationField`, so eight hours reads the same everywhere.

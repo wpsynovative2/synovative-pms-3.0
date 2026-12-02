@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   IconBell,
   IconCheck,
@@ -15,6 +15,8 @@ import {
   IconWallet,
   IconWarning,
 } from "@/components/ui/icons";
+import { Loader } from "@/components/ui/loader";
+import { DEFAULT_PAGE_SIZE, Pager, type PageSize } from "@/components/ui/paged";
 import {
   Badge,
   Button,
@@ -27,7 +29,7 @@ import {
 } from "@/components/ui/primitives";
 import { formatDateTime, relativeTime } from "@/lib/calendar";
 import { useStore } from "@/lib/store";
-import type { NotificationType } from "@/lib/types";
+import type { AppNotification, NotificationType } from "@/lib/types";
 
 const TYPE_LABEL: Record<NotificationType, string> = {
   task_assigned: "Task assigned",
@@ -77,32 +79,57 @@ const TYPE_TONE: Record<NotificationType, string> = {
   invoice_follow_up: "bg-st-submitted/15 text-st-submitted",
 };
 
-/** §17 — in-app only: list, filter, mark as read. */
+const TYPES = Object.keys(TYPE_LABEL) as NotificationType[];
+
+interface Inbox {
+  rows: AppNotification[];
+  /** How many match the filters, and how many there are in all. */
+  total: number;
+  everything: number;
+}
+
+/**
+ * §17 — in-app only: list, filter, mark as read. The list is read from the
+ * database a page at a time; the store only holds the newest, for the bell.
+ */
 export default function NotificationsPage() {
-  const { db, currentUser, markNotificationRead, markAllNotificationsRead } = useStore();
-  const user = currentUser!;
+  const { db, markNotificationRead, markAllNotificationsRead, notificationPage } = useStore();
   const router = useRouter();
 
   const [readFilter, setReadFilter] = useState<"all" | "unread" | "read">("all");
   const [typeFilter, setTypeFilter] = useState<NotificationType | "all">("all");
 
-  const mine = useMemo(
-    () =>
-      db.notifications
-        .filter((n) => n.userId === user.id)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [db.notifications, user.id],
-  );
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const filtered = mine.filter((n) => {
-    if (readFilter === "unread" && n.read) return false;
-    if (readFilter === "read" && !n.read) return false;
-    if (typeFilter !== "all" && n.type !== typeFilter) return false;
-    return true;
-  });
+  // Read again when one arrives, or is marked read from the bell.
+  const newest = db.notifications[0]?.id;
+  const unread = db.unreadNotifications;
+  useEffect(() => {
+    let live = true;
+    const unfiltered = readFilter === "all" && typeFilter === "all";
+    Promise.all([
+      notificationPage({ page, size, read: readFilter, type: typeFilter }),
+      unfiltered ? null : notificationPage({ page: 0, size: 1, read: "all", type: "all" }),
+    ])
+      .then(([list, all]) => {
+        if (!live) return;
+        // The page has gone, along with the notifications that were on it.
+        if (list.rows.length === 0 && page > 0) return setPage(0);
+        setInbox({ ...list, everything: (all ?? list).total });
+        setFailed(false);
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [notificationPage, page, size, readFilter, typeFilter, newest, unread]);
 
-  const unread = mine.filter((n) => !n.read).length;
-  const typesPresent = Array.from(new Set(mine.map((n) => n.type)));
+  const total = inbox?.everything ?? 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -120,14 +147,14 @@ export default function NotificationsPage() {
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatTile label="Total" value={mine.length} tone="neutral" icon={<IconBell size={17} />} />
+        <StatTile label="Total" value={inbox ? total : "—"} tone="neutral" icon={<IconBell size={17} />} />
         <StatTile
           label="Unread"
           value={unread}
           tone={unread ? "brand" : "green"}
           hint={unread ? "Waiting on you" : "You're all caught up"}
         />
-        <StatTile label="Kinds" value={typesPresent.length} tone="blue" />
+        <StatTile label="Read" value={inbox ? Math.max(0, total - unread) : "—"} tone="blue" />
       </div>
 
       <Card className="flex flex-wrap items-end gap-2.5 p-3.5">
@@ -135,7 +162,10 @@ export default function NotificationsPage() {
           className="w-auto min-w-32"
           value={readFilter}
           active={readFilter !== "all"}
-          onChange={(e) => setReadFilter(e.target.value as typeof readFilter)}
+          onChange={(e) => {
+            setReadFilter(e.target.value as typeof readFilter);
+            setPage(0);
+          }}
           aria-label="Read state"
         >
           <option value="all">All</option>
@@ -146,11 +176,14 @@ export default function NotificationsPage() {
           className="w-auto min-w-44"
           value={typeFilter}
           active={typeFilter !== "all"}
-          onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
+          onChange={(e) => {
+            setTypeFilter(e.target.value as typeof typeFilter);
+            setPage(0);
+          }}
           aria-label="Type"
         >
           <option value="all">All types</option>
-          {typesPresent.map((t) => (
+          {TYPES.map((t) => (
             <option key={t} value={t}>
               {TYPE_LABEL[t]}
             </option>
@@ -158,13 +191,23 @@ export default function NotificationsPage() {
         </Select>
       </Card>
 
-      {filtered.length === 0 ? (
+      {failed ? (
+        <Card>
+          <EmptyState
+            icon={<IconWarning size={30} />}
+            title="Couldn't load your notifications"
+            body="Check your connection and reload the page."
+          />
+        </Card>
+      ) : !inbox ? (
+        <Loader className="self-center text-brand-ink" />
+      ) : inbox.rows.length === 0 ? (
         <Card>
           <EmptyState
             icon={<IconBell size={30} />}
-            title={mine.length === 0 ? "No notifications yet" : "Nothing matches these filters"}
+            title={total === 0 ? "No notifications yet" : "Nothing matches these filters"}
             body={
-              mine.length === 0
+              total === 0
                 ? "Assignments, submissions, reviews and expense decisions land here."
                 : undefined
             }
@@ -172,11 +215,11 @@ export default function NotificationsPage() {
         </Card>
       ) : (
         <Card className="overflow-hidden">
-          {filtered.map((n) => (
+          {inbox.rows.map((n) => (
             <button
               key={n.id}
               onClick={() => {
-                markNotificationRead(n.id);
+                markNotificationRead(n);
                 router.push(n.href);
               }}
               className={cx(
@@ -212,6 +255,23 @@ export default function NotificationsPage() {
           ))}
         </Card>
       )}
+
+      {inbox && !failed ? (
+        <Pager
+          total={inbox.total}
+          page={page}
+          size={size}
+          noun="notifications"
+          onPage={(next) => {
+            setPage(next);
+            window.scrollTo({ top: 0 });
+          }}
+          onSize={(next) => {
+            setSize(next);
+            setPage(Math.floor((page * size) / next));
+          }}
+        />
+      ) : null}
 
       <Card className="px-4 py-3 text-[11px] leading-relaxed text-ink-faint">
         Notifications are in-app only. In production, only the signed-in user&apos;s own

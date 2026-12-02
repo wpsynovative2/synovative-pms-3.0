@@ -22,6 +22,7 @@ import {
   Tabs,
 } from "@/components/ui/primitives";
 import { isSuperAdmin } from "@/lib/permissions";
+import { Paged } from "@/components/ui/paged";
 import { useStore } from "@/lib/store";
 
 /**
@@ -171,43 +172,47 @@ function Departments() {
         onChange={(e) => setQuery(e.target.value)}
       />
 
-      <Card className="overflow-hidden">
-        <ul>
-          {filtered.map((d) => {
-            const people = usage.people.get(d) ?? 0;
-            const tasks = usage.tasks.get(d) ?? 0;
-            const inUse = people > 0 || tasks > 0;
-            return (
-              <li
-                key={d}
-                className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3 last:border-b-0"
-              >
-                <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{d}</span>
-                <Badge>{people} people</Badge>
-                <Badge>{tasks} tasks</Badge>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  disabled={inUse}
-                  title={
-                    inUse
-                      ? "Still used by people or tasks — move them first"
-                      : "Remove this department"
-                  }
-                  onClick={() => setDeleting(d)}
-                >
-                  <IconTrash size={13} />
-                </Button>
-              </li>
-            );
-          })}
-          {filtered.length === 0 ? (
-            <li>
-              <EmptyState title="No departments match" />
-            </li>
-          ) : null}
-        </ul>
-      </Card>
+      <Paged items={filtered} noun="departments" resetKey={query}>
+        {(rows) => (
+          <Card className="overflow-hidden">
+            <ul>
+              {rows.map((d) => {
+                const people = usage.people.get(d) ?? 0;
+                const tasks = usage.tasks.get(d) ?? 0;
+                const inUse = people > 0 || tasks > 0;
+                return (
+                  <li
+                    key={d}
+                    className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3 last:border-b-0"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{d}</span>
+                    <Badge>{people} people</Badge>
+                    <Badge>{tasks} tasks</Badge>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={inUse}
+                      title={
+                        inUse
+                          ? "Still used by people or tasks — move them first"
+                          : "Remove this department"
+                      }
+                      onClick={() => setDeleting(d)}
+                    >
+                      <IconTrash size={13} />
+                    </Button>
+                  </li>
+                );
+              })}
+              {filtered.length === 0 ? (
+                <li>
+                  <EmptyState title="No departments match" />
+                </li>
+              ) : null}
+            </ul>
+          </Card>
+        )}
+      </Paged>
 
       <ConfirmDialog
         open={!!deleting}
@@ -307,43 +312,47 @@ function Services() {
         onChange={(e) => setQuery(e.target.value)}
       />
 
-      <Card className="overflow-hidden">
-        <ul>
-          {filtered.map((s) => {
-            const projects = usage.projects.get(s) ?? 0;
-            const vendors = usage.vendors.get(s) ?? 0;
-            const inUse = projects > 0 || vendors > 0;
-            return (
-              <li
-                key={s}
-                className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3 last:border-b-0"
-              >
-                <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{s}</span>
-                <Badge>{projects} projects</Badge>
-                <Badge>{vendors} vendors</Badge>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  disabled={inUse}
-                  title={
-                    inUse
-                      ? "Still used by projects or vendors — move them first"
-                      : "Remove this service"
-                  }
-                  onClick={() => setDeleting(s)}
-                >
-                  <IconTrash size={13} />
-                </Button>
-              </li>
-            );
-          })}
-          {filtered.length === 0 ? (
-            <li>
-              <EmptyState title="No services match" />
-            </li>
-          ) : null}
-        </ul>
-      </Card>
+      <Paged items={filtered} noun="services" resetKey={query}>
+        {(rows) => (
+          <Card className="overflow-hidden">
+            <ul>
+              {rows.map((s) => {
+                const projects = usage.projects.get(s) ?? 0;
+                const vendors = usage.vendors.get(s) ?? 0;
+                const inUse = projects > 0 || vendors > 0;
+                return (
+                  <li
+                    key={s}
+                    className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3 last:border-b-0"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{s}</span>
+                    <Badge>{projects} projects</Badge>
+                    <Badge>{vendors} vendors</Badge>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={inUse}
+                      title={
+                        inUse
+                          ? "Still used by projects or vendors — move them first"
+                          : "Remove this service"
+                      }
+                      onClick={() => setDeleting(s)}
+                    >
+                      <IconTrash size={13} />
+                    </Button>
+                  </li>
+                );
+              })}
+              {filtered.length === 0 ? (
+                <li>
+                  <EmptyState title="No services match" />
+                </li>
+              ) : null}
+            </ul>
+          </Card>
+        )}
+      </Paged>
 
       <ConfirmDialog
         open={!!deleting}
