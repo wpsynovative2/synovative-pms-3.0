@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Button, Card, SearchInput, Select } from "@/components/ui/primitives";
-import { isOverdue } from "@/lib/analytics";
+import { isOpenOverdue } from "@/lib/analytics";
 import {
   PRIORITIES,
   TASK_STATUSES,
@@ -63,7 +63,7 @@ export function applyThreeDFilters(
     if (f.status === "open") {
       if (t.status === "Approved") return false;
     } else if (f.status === "overdue") {
-      if (!isOverdue(t)) return false;
+      if (!isOpenOverdue(t)) return false;
     } else if (f.status !== "all" && t.status !== f.status) return false;
     if (f.priority !== "all" && t.priority !== f.priority) return false;
     if (f.groupId === "none") {

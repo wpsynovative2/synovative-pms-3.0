@@ -12,7 +12,7 @@ import {
 } from "@/components/task/task-list";
 import { IconPlus, IconTasks } from "@/components/ui/icons";
 import { Button, PageHeader, Select, StatTile, Tabs } from "@/components/ui/primitives";
-import { isOverdue } from "@/lib/analytics";
+import { isOpenOverdue } from "@/lib/analytics";
 import { addDays, todayISO } from "@/lib/calendar";
 import {
   assignedTaskScope,
@@ -149,7 +149,7 @@ export default function TasksPage() {
           }
           tone="amber"
         />
-        <StatTile label="Overdue" value={scoped.filter(isOverdue).length} tone="red" />
+        <StatTile label="Overdue" value={scoped.filter(isOpenOverdue).length} tone="red" />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

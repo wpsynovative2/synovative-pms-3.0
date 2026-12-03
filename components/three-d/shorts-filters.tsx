@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Button, Card, SearchInput, Select } from "@/components/ui/primitives";
-import { isOverdue } from "@/lib/analytics";
+import { isOpenOverdue } from "@/lib/analytics";
 import { PRIORITIES, TASK_STATUSES } from "@/lib/master-data";
 import { camReadiness, tasksInGroup } from "@/lib/shorts";
 import { useStore } from "@/lib/store";
@@ -62,7 +62,7 @@ export function applyShortsFilters(
     if (f.status === "open") {
       if (cam.status === "Approved") return false;
     } else if (f.status === "overdue") {
-      if (!isOverdue(cam)) return false;
+      if (!isOpenOverdue(cam)) return false;
     } else if (f.status !== "all" && cam.status !== f.status) return false;
     if (f.priority !== "all" && cam.priority !== f.priority) return false;
     if (f.assigneeId === "none") {

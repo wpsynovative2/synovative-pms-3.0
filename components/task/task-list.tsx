@@ -22,7 +22,7 @@ import {
 import { daysBetween, formatShortDate, todayISO } from "@/lib/calendar";
 import { useStore } from "@/lib/store";
 import { CrmChain, taskCrm } from "@/components/crm/crm-chain";
-import { isOverdue } from "@/lib/analytics";
+import { isOpenOverdue } from "@/lib/analytics";
 import { formatDuration, isTimerRunning, taskElapsedMs } from "@/lib/time";
 import { contentProgress, isTaskWaiting, taskLabel } from "@/lib/types";
 import type { Priority, Project, Task, TaskStatus, User } from "@/lib/types";
@@ -125,7 +125,7 @@ export function applyTaskFilters(
     if (
       f.statuses.length &&
       !f.statuses.some((s) =>
-        s === "open" ? t.status !== "Approved" : s === "overdue" ? isOverdue(t) : t.status === s,
+        s === "open" ? t.status !== "Approved" : s === "overdue" ? isOpenOverdue(t) : t.status === s,
       )
     )
       return false;

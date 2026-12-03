@@ -23,7 +23,8 @@ import { isTaskWaiting } from "./types";
  * after it stays late through review and approval; a rejection that sets a new
  * due date moves the date it is judged by. A task still waiting on another
  * task's approval cannot have started (0014). Approved work can therefore be
- * overdue: `isOpen` separates what is still to do. Mirrors task_is_overdue().
+ * overdue: `isOpenOverdue` is what counts and filters use, so approved work
+ * never counts as overdue. Mirrors task_is_overdue().
  */
 export function isOverdue(t: Task): boolean {
   if (isTaskWaiting(t)) return false;
@@ -49,6 +50,13 @@ function latestSubmissionDay(t: Task): string {
 }
 
 export const isOpen = (t: Task) => t.status !== "Approved";
+
+/**
+ * Overdue and still to do. Every overdue count and the Overdue filter use
+ * this: approved work is finished, so it never counts, even when it was
+ * delivered late. `isOverdue` alone still drives the per-task late flag.
+ */
+export const isOpenOverdue = (t: Task) => isOpen(t) && isOverdue(t);
 
 export type GroupState = "Not Started" | "Waiting" | "In Progress" | "Done";
 
@@ -86,7 +94,7 @@ export function groupProgress(tasks: Task[]): GroupProgress {
       "",
     ),
     dueDate: tasks.reduce((max, t) => (t.dueDate > max ? t.dueDate : max), ""),
-    overdue: tasks.some(isOverdue),
+    overdue: tasks.some(isOpenOverdue),
   };
 }
 
@@ -132,7 +140,7 @@ export function projectStats(
     progress: own.length === 0 ? 0 : Math.round((approved / own.length) * 100),
     totalTimeMs: own.reduce((acc, t) => acc + taskElapsedMs(t), 0),
     estimatedHours: own.reduce((acc, t) => acc + t.estimatedHours, 0),
-    overdueTasks: own.filter(isOverdue).length,
+    overdueTasks: own.filter(isOpenOverdue).length,
     byStatus,
     approvedExpenses: sum("Approved"),
     pendingExpenses: sum("Pending"),
@@ -202,7 +210,7 @@ export function workloadRows(
         (t) => t.status === "Submitted" || t.status === "Changes Required",
       ).length,
       done: mine.filter((t) => t.status === "Approved").length,
-      overdue: mine.filter(isOverdue).length,
+      overdue: mine.filter(isOpenOverdue).length,
       dueThisWeek: mine.filter(
         (t) => isOpen(t) && t.dueDate >= todayISO() && t.dueDate <= weekEnd,
       ).length,
@@ -341,7 +349,7 @@ export function completionStats(tasks: Task[]): CompletionStats {
   return {
     onTime,
     late,
-    openOverdue: tasks.filter((t) => isOpen(t) && isOverdue(t)).length,
+    openOverdue: tasks.filter(isOpenOverdue).length,
     completionRate: tasks.length === 0 ? 0 : Math.round((done / tasks.length) * 100),
   };
 }

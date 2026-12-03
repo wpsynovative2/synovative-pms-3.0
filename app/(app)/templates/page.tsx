@@ -513,6 +513,7 @@ function ProjectTemplateModal({
                   .filter((t) => t.title.trim())
                   .map((t) => ({
                     ...t,
+                    description: isRichTextEmpty(t.description) ? "" : t.description,
                     contentCount: t.kind === "content" ? t.contentCount : 0,
                     // One type per piece, no more and no fewer.
                     contentTypes:
@@ -654,6 +655,17 @@ function ProjectTemplateModal({
                     >
                       <IconTrash size={14} />
                     </button>
+                  </div>
+
+                  {/* Carried into the task's own description when a project is
+                      created from this template. */}
+                  <div className="mb-2.5">
+                    <RichTextEditor
+                      value={item.description}
+                      onChange={(v) => patchTask(item.id, { description: v })}
+                      placeholder="Task description: brief, references, deliverable format…"
+                      minHeight={72}
+                    />
                   </div>
 
                   <div className="mb-2.5 grid gap-2.5 sm:grid-cols-2">

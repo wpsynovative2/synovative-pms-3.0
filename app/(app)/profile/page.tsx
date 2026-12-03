@@ -20,7 +20,7 @@ import {
   PasswordInput,
   StatTile,
 } from "@/components/ui/primitives";
-import { isOverdue } from "@/lib/analytics";
+import { isOpenOverdue } from "@/lib/analytics";
 import { formatDate } from "@/lib/calendar";
 import { canManageLinks, navGate } from "@/lib/permissions";
 import { useStore } from "@/lib/store";
@@ -204,8 +204,8 @@ export default function ProfilePage() {
             />
             <StatTile
               label="Overdue"
-              value={myTasks.filter(isOverdue).length}
-              tone={myTasks.filter(isOverdue).length ? "red" : "green"}
+              value={myTasks.filter(isOpenOverdue).length}
+              tone={myTasks.filter(isOpenOverdue).length ? "red" : "green"}
             />
           </div>
 
