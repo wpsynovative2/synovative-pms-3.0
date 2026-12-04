@@ -148,6 +148,9 @@ function friendlyError(err: unknown): string {
   if (e?.code === "23503" || /foreign key/i.test(message)) {
     return "It's still used elsewhere (for example by expenses or tasks), so it can't be removed.";
   }
+  if (/websites_built_with_check/.test(message)) {
+    return "The database doesn't accept that technology yet - run migration 0025_website_builds.sql.";
+  }
   if (/link_groups_name_unique/.test(message)) {
     return "A group with that name already exists.";
   }
@@ -2953,11 +2956,15 @@ const invoiceActions = {
 const websiteActions = {
   createWebsite(input: WebsiteInput): Website {
     const site: Website = { ...input, id: newId(), createdBy: me(), createdAt: now() };
+    const columns = patchColumns(input, WEBSITE_COLUMNS);
+    // Empty is the default anyway; leaving them out lets a site be added on a
+    // database that has not run 0026 yet.
+    if (!input.domainProvider) delete columns.domain_provider;
+    if (!input.hostingProvider) delete columns.hosting_provider;
     void commit(
       ["websites"],
       (db) => ({ ...db, websites: [...db.websites, site] }),
-      (c) =>
-        run(c.from("websites").insert({ id: site.id, ...patchColumns(input, WEBSITE_COLUMNS) })),
+      (c) => run(c.from("websites").insert({ id: site.id, ...columns })),
     );
     return site;
   },

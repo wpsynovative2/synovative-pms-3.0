@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
+  IconChevronDown,
   IconCopy,
   IconEdit,
   IconExternal,
@@ -45,9 +46,14 @@ import {
 import { ScopeGate } from "@/components/layout/scope-gate";
 import { useStore, type WebsiteCredentialInput, type WebsiteInput } from "@/lib/store";
 import {
+  CLIENT_DOMAIN_LOGIN,
+  CLIENT_HOSTING_LOGIN,
   CREDENTIAL_LABELS,
-  WEBSITE_BUILDS,
   WEBSITE_STATUSES,
+  listedSpelling,
+  websiteBuildOptions,
+  websiteHostingOptions,
+  websiteProviderOptions,
   type Website,
   type WebsiteBuild,
   type WebsiteCredential,
@@ -114,6 +120,9 @@ function firstRenewal(start: string): string {
 
 const hrefOf = (url: string) => (/^https?:\/\//i.test(url) ? url : `https://${url}`);
 
+/** How a technology reads in the form's list. */
+const buildLabel = (b: WebsiteBuild) => (b === "Plain code" ? "Plain code (HTML / CSS / JS)" : b);
+
 export default function WebsitesPage() {
   return (
     <ScopeGate scopes={["websites", "crm"]}>
@@ -138,6 +147,7 @@ function WebsitesScreen() {
   const [editing, setEditing] = useState<Website | null>(null);
   const [renewing, setRenewing] = useState<Website | null>(null);
 
+  const buildOptions = useMemo(() => websiteBuildOptions(db.websites), [db.websites]);
   const active = db.websites.filter((w) => w.status === "Active");
   const dueSoon = active.filter((w) => {
     const d = daysLeft(w);
@@ -152,7 +162,7 @@ function WebsitesScreen() {
     const q = query.trim().toLowerCase();
     return db.websites
       .filter((w) => status === "all" || w.status === status)
-      .filter((w) => build === "all" || w.builtWith === build)
+      .filter((w) => build === "all" || w.builtWith.trim().toLowerCase() === build.toLowerCase())
       .filter((w) => {
         if (renewal === "any") return true;
         const d = daysLeft(w);
@@ -162,7 +172,9 @@ function WebsitesScreen() {
       .filter((w) => {
         if (!q) return true;
         const company = companyById(w.companyId)?.name ?? "";
-        return [w.name, w.url, w.hostingPlan, company].some((x) => x.toLowerCase().includes(q));
+        return [w.name, w.url, w.hostingPlan, w.domainProvider, w.hostingProvider, company].some(
+          (x) => x.toLowerCase().includes(q),
+        );
       })
       // Soonest renewal first; sites without a date at the end.
       .sort(
@@ -261,7 +273,7 @@ function WebsitesScreen() {
             aria-label="Built with"
           >
             <option value="all">Any build</option>
-            {WEBSITE_BUILDS.map((b) => (
+            {buildOptions.map((b) => (
               <option key={b} value={b}>
                 {b}
               </option>
@@ -545,8 +557,8 @@ function WebsiteDrawer({
           <Fact label="Built with">{site.builtWith}</Fact>
           <Fact label="Hosting">{site.hostingPlan || "—"}</Fact>
           <Fact label="Who holds it">
-            Domain: {site.synovativeDomain ? "Synovative" : "Client"} · Hosting:{" "}
-            {site.synovativeHosting ? "Synovative" : "Client"}
+            Domain: {holderText(site.synovativeDomain, site.domainProvider)} · Hosting:{" "}
+            {holderText(site.synovativeHosting, site.hostingProvider)}
           </Fact>
           <Fact label="Start date">{formatDate(site.startDate)}</Fact>
           <Fact label="Renewal fee">{site.renewalFee > 0 ? formatINR(site.renewalFee) : "—"}</Fact>
@@ -604,6 +616,10 @@ function WebsiteDrawer({
     </Drawer>
   );
 }
+
+/** "Synovative", or "Client (GoDaddy)" with where the client's is when known. */
+const holderText = (ours: boolean, provider: string) =>
+  ours ? "Synovative" : provider ? `Client (${provider})` : "Client";
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -814,7 +830,6 @@ function CredentialModal({
   const [loginUrl, setLoginUrl] = useState(cred?.loginUrl ?? "");
   const [username, setUsername] = useState(cred?.username ?? "");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [recovery, setRecovery] = useState(cred?.recovery ?? "");
   const [notes, setNotes] = useState(cred?.notes ?? "");
   const [touched, setTouched] = useState(false);
@@ -881,22 +896,11 @@ function CredentialModal({
             label="Password"
             hint={cred ? "Leave empty to keep the saved password." : undefined}
           >
-            <div className="flex items-center gap-1.5">
-              <Input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                placeholder={cred ? "Unchanged" : ""}
-              />
-              <Button
-                size="sm"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword((v) => !v)}
-              >
-                {showPassword ? <IconEyeOff size={13} /> : <IconEye size={13} />}
-              </Button>
-            </div>
+            <PasswordInput
+              value={password}
+              onChange={setPassword}
+              placeholder={cred ? "Unchanged" : ""}
+            />
           </Field>
         </div>
         <Field label="Recovery email / phone">
@@ -971,8 +975,14 @@ function RenewModal({ site, onClose }: { site: Website; onClose: () => void }) {
 
 /* ------------------------------------------------------------------ form */
 
+/** A login typed on the website form for a domain or hosting the client holds. */
+interface LoginDraft {
+  username: string;
+  password: string;
+}
+
 function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => void }) {
-  const { db, currentUser, createWebsite, updateWebsite } = useStore();
+  const { db, currentUser, createWebsite, updateWebsite, saveWebsiteCredential } = useStore();
   const [form, setForm] = useState<WebsiteInput>(() => ({
     name: site?.name ?? "",
     url: site?.url ?? "",
@@ -983,6 +993,8 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
     hostingPlan: site?.hostingPlan ?? "",
     synovativeDomain: site?.synovativeDomain ?? false,
     synovativeHosting: site?.synovativeHosting ?? true,
+    domainProvider: site?.domainProvider ?? "",
+    hostingProvider: site?.hostingProvider ?? "",
     status: site?.status ?? "Active",
     startDate: site?.startDate ?? null,
     renewalDue: site?.renewalDue ?? null,
@@ -995,12 +1007,37 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
     !!site?.renewalDue && (!site.startDate || site.renewalDue !== firstRenewal(site.startDate)),
   );
   const [touched, setTouched] = useState(false);
+  // The login of a domain or hosting the client holds is kept as an ordinary
+  // login of the site (0026), so only those who may see passwords are asked
+  // for it. A saved one is edited in place; its password is never read here,
+  // so leaving the box empty keeps it.
+  const mayKeepLogins = !!currentUser && canSeeWebsitePasswords(currentUser);
+  const savedLogins = site
+    ? db.websiteCredentials
+        .filter((c) => c.websiteId === site.id)
+        .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt))
+    : [];
+  const savedDomainLogin = savedLogins.find((c) => c.label === CLIENT_DOMAIN_LOGIN);
+  const savedHostingLogin = savedLogins.find((c) => c.label === CLIENT_HOSTING_LOGIN);
+  const [domainLogin, setDomainLogin] = useState<LoginDraft>({
+    username: savedDomainLogin?.username ?? "",
+    password: "",
+  });
+  const [hostingLogin, setHostingLogin] = useState<LoginDraft>({
+    username: savedHostingLogin?.username ?? "",
+    password: "",
+  });
   const set = <K extends keyof WebsiteInput>(key: K, value: WebsiteInput[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
   const contacts = db.clients.filter((c) => !form.companyId || c.companyId === form.companyId);
   const projects = db.projects.filter((p) => !form.companyId || p.companyId === form.companyId);
-  const valid = !!form.name.trim();
+  const buildOptions = useMemo(() => websiteBuildOptions(db.websites), [db.websites]);
+  const hostingOptions = useMemo(() => websiteHostingOptions(db.websites), [db.websites]);
+  const providerOptions = useMemo(() => websiteProviderOptions(db.websites), [db.websites]);
+  const nameMissing = !form.name.trim();
+  const buildMissing = !form.builtWith.trim();
+  const valid = !nameMissing && !buildMissing;
 
   const save = () => {
     setTouched(true);
@@ -1009,7 +1046,13 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
       ...form,
       name: form.name.trim(),
       url: form.url.trim(),
-      hostingPlan: form.hostingPlan.trim(),
+      builtWith: listedSpelling(buildOptions, form.builtWith),
+      hostingPlan: listedSpelling(hostingOptions, form.hostingPlan),
+      // Where it is only means something while the client holds it.
+      domainProvider: form.synovativeDomain ? "" : listedSpelling(providerOptions, form.domainProvider),
+      hostingProvider: form.synovativeHosting
+        ? ""
+        : listedSpelling(providerOptions, form.hostingProvider),
       clientEmail: form.clientEmail.trim(),
       notes: form.notes.trim(),
       renewalDue: renewalByHand
@@ -1018,8 +1061,54 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
           ? firstRenewal(form.startDate)
           : form.renewalDue,
     };
-    if (site) updateWebsite(site.id, payload);
-    else createWebsite(payload);
+    let siteId: string;
+    if (site) {
+      // Named only when they change, so an edit still saves on a database
+      // that has not run 0026.
+      const { domainProvider, hostingProvider, ...rest } = payload;
+      updateWebsite(site.id, {
+        ...rest,
+        ...(domainProvider !== site.domainProvider ? { domainProvider } : {}),
+        ...(hostingProvider !== site.hostingProvider ? { hostingProvider } : {}),
+      });
+      siteId = site.id;
+    } else {
+      siteId = createWebsite(payload).id;
+    }
+
+    if (mayKeepLogins) {
+      let position = savedLogins.length;
+      const keepLogin = (label: string, saved: WebsiteCredential | undefined, draft: LoginDraft) => {
+        const username = draft.username.trim();
+        if (saved) {
+          if (username === saved.username && !draft.password) return;
+          saveWebsiteCredential({
+            id: saved.id,
+            websiteId: siteId,
+            label,
+            loginUrl: saved.loginUrl,
+            username,
+            recovery: saved.recovery,
+            notes: saved.notes,
+            position: saved.position,
+            ...(draft.password ? { password: draft.password } : {}),
+          });
+        } else if (username || draft.password) {
+          saveWebsiteCredential({
+            websiteId: siteId,
+            label,
+            loginUrl: "",
+            username,
+            recovery: "",
+            notes: "",
+            position: position++,
+            password: draft.password,
+          });
+        }
+      };
+      if (!form.synovativeDomain) keepLogin(CLIENT_DOMAIN_LOGIN, savedDomainLogin, domainLogin);
+      if (!form.synovativeHosting) keepLogin(CLIENT_HOSTING_LOGIN, savedHostingLogin, hostingLogin);
+    }
     onClose();
   };
 
@@ -1040,7 +1129,7 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
     >
       <div className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Website name" required error={touched && !valid ? "Required." : undefined}>
+          <Field label="Website name" required error={touched && nameMissing ? "Required." : undefined}>
             <Input
               value={form.name}
               onChange={(e) => set("name", e.target.value)}
@@ -1114,23 +1203,28 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Built with" required>
-            <Select
+          <Field
+            label="Built with"
+            required
+            error={touched && buildMissing ? "Type what it's built with." : undefined}
+          >
+            <PickOrType
               value={form.builtWith}
-              onChange={(e) => set("builtWith", e.target.value as WebsiteBuild)}
-            >
-              {WEBSITE_BUILDS.map((b) => (
-                <option key={b} value={b}>
-                  {b === "Plain code" ? "Plain code (HTML / CSS / JS)" : b}
-                </option>
-              ))}
-            </Select>
+              onChange={(v) => set("builtWith", v)}
+              options={buildOptions}
+              labelOf={buildLabel}
+              addLabel="+ Add a technology…"
+              placeholder="e.g. Shopify, Laravel"
+            />
           </Field>
           <Field label="Hosting plan">
-            <Input
+            <PickOrType
               value={form.hostingPlan}
-              onChange={(e) => set("hostingPlan", e.target.value)}
-              placeholder="e.g. business hosting 1"
+              onChange={(v) => set("hostingPlan", v)}
+              options={hostingOptions}
+              emptyLabel="Not set"
+              addLabel="+ Add a hosting plan…"
+              placeholder="e.g. Business Web Hosting 1"
             />
           </Field>
           <Field label="Status">
@@ -1169,6 +1263,29 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
             </label>
           </div>
         </Field>
+
+        {!form.synovativeDomain ? (
+          <ClientHeldFields
+            what="Domain"
+            provider={form.domainProvider}
+            onProvider={(v) => set("domainProvider", v)}
+            providers={providerOptions}
+            login={mayKeepLogins ? domainLogin : null}
+            onLogin={setDomainLogin}
+            loginSaved={!!savedDomainLogin}
+          />
+        ) : null}
+        {!form.synovativeHosting ? (
+          <ClientHeldFields
+            what="Hosting"
+            provider={form.hostingProvider}
+            onProvider={(v) => set("hostingProvider", v)}
+            providers={providerOptions}
+            login={mayKeepLogins ? hostingLogin : null}
+            onLogin={setHostingLogin}
+            loginSaved={!!savedHostingLogin}
+          />
+        ) : null}
 
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Website start date">
@@ -1223,5 +1340,179 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
         </Field>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Asked for a domain or hosting the client holds: where it is, and - for
+ * those who may keep passwords - its login. None of it is required.
+ */
+function ClientHeldFields({
+  what,
+  provider,
+  onProvider,
+  providers,
+  login,
+  onLogin,
+  loginSaved,
+}: {
+  what: "Domain" | "Hosting";
+  provider: string;
+  onProvider: (next: string) => void;
+  providers: string[];
+  /** Null for someone who may not keep passwords: only the provider is asked. */
+  login: LoginDraft | null;
+  onLogin: React.Dispatch<React.SetStateAction<LoginDraft>>;
+  /** A login is saved already, so an empty password keeps it. */
+  loginSaved: boolean;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-3">
+      <Field label={`${what} from`} hint="The client holds it.">
+        <PickOrType
+          value={provider}
+          onChange={onProvider}
+          options={providers}
+          emptyLabel="Not set"
+          addLabel="+ Add a provider…"
+          placeholder="e.g. GoDaddy"
+        />
+      </Field>
+      {login ? (
+        <>
+          <Field label={`${what} login ID`}>
+            <Input
+              value={login.username}
+              onChange={(e) => {
+                const username = e.target.value;
+                onLogin((l) => ({ ...l, username }));
+              }}
+              autoComplete="off"
+            />
+          </Field>
+          <Field
+            label={`${what} password`}
+            hint={loginSaved ? "Leave empty to keep the saved password." : undefined}
+          >
+            <PasswordInput
+              value={login.password}
+              onChange={(password) => onLogin((l) => ({ ...l, password }))}
+              placeholder={loginSaved ? "Unchanged" : ""}
+            />
+          </Field>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** A password box with a button to show what was typed. */
+function PasswordInput({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder?: string;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="flex items-center gap-1.5">
+      <Input
+        type={shown ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete="new-password"
+        placeholder={placeholder}
+      />
+      <Button
+        size="sm"
+        aria-label={shown ? "Hide password" : "Show password"}
+        onClick={() => setShown((v) => !v)}
+      >
+        {shown ? <IconEyeOff size={13} /> : <IconEye size={13} />}
+      </Button>
+    </div>
+  );
+}
+
+/** PickOrType's last entry; never stored. */
+const ADD_NEW = "__add_new__";
+
+/**
+ * A dropdown of names already in use, with a last entry that turns it into a
+ * box to type a new one; the chevron beside the box goes back to the list and
+ * to what was picked before. A value the list spells differently still shows
+ * as itself rather than as the first entry.
+ */
+function PickOrType({
+  value,
+  onChange,
+  options,
+  labelOf = (o) => o,
+  emptyLabel,
+  addLabel,
+  placeholder,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  options: string[];
+  labelOf?: (option: string) => string;
+  /** Offers an empty choice, for a field that may be left unset. */
+  emptyLabel?: string;
+  addLabel: string;
+  placeholder?: string;
+}) {
+  const [typing, setTyping] = useState(false);
+  const [before, setBefore] = useState(value);
+  const choices = !value || options.includes(value) ? options : [value, ...options];
+
+  if (typing) {
+    return (
+      <div className="flex items-center gap-1.5">
+        <Input
+          autoFocus
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          maxLength={60}
+        />
+        <Button
+          size="sm"
+          aria-label="Pick from the list"
+          title="Pick from the list"
+          onClick={() => {
+            setTyping(false);
+            onChange(before);
+          }}
+        >
+          <IconChevronDown size={13} />
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <Select
+      value={value}
+      onChange={(e) => {
+        if (e.target.value === ADD_NEW) {
+          setBefore(value);
+          setTyping(true);
+          onChange("");
+        } else {
+          onChange(e.target.value);
+        }
+      }}
+    >
+      {emptyLabel !== undefined ? <option value="">{emptyLabel}</option> : null}
+      {choices.map((o) => (
+        <option key={o} value={o}>
+          {labelOf(o)}
+        </option>
+      ))}
+      <option value={ADD_NEW}>{addLabel}</option>
+    </Select>
   );
 }

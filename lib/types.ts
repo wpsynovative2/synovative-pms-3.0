@@ -1210,9 +1210,54 @@ export interface InvoiceProjectOption {
 
 /* ------------------------------------------------------------- Websites */
 
-/** How a site was built: the WordPress logins only mean something for one. */
-export type WebsiteBuild = "WordPress" | "Plain code" | "Other";
-export const WEBSITE_BUILDS: WebsiteBuild[] = ["WordPress", "Plain code", "Other"];
+/**
+ * How a site was built: the WordPress logins only mean something for one.
+ * These are always offered; any other name can be typed in the form, and is
+ * offered from then on while a site uses it (0025).
+ */
+export const WEBSITE_BUILDS = ["WordPress", "Next.js", "Plain code"] as const;
+
+/** One of WEBSITE_BUILDS, or a technology someone typed. */
+export type WebsiteBuild = string;
+
+/**
+ * A list to pick from: the standard names first, then every other name in
+ * use, alphabetically. Names differing only in case count as one, the first
+ * spelling seen winning, so typing "next.js" reuses "Next.js".
+ */
+function namesInUse(standard: readonly string[], used: readonly string[]): string[] {
+  const seen = new Set(standard.map((s) => s.toLowerCase()));
+  const added = new Map<string, string>();
+  for (const raw of used) {
+    const name = raw.trim();
+    const key = name.toLowerCase();
+    if (name && !seen.has(key) && !added.has(key)) added.set(key, name);
+  }
+  return [
+    ...standard,
+    ...[...added.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })),
+  ];
+}
+
+/** Every technology to offer: WEBSITE_BUILDS, then those typed on a site. */
+export const websiteBuildOptions = (sites: readonly Pick<Website, "builtWith">[]) =>
+  namesInUse(WEBSITE_BUILDS, sites.map((s) => s.builtWith));
+
+/** Every hosting plan already on a site; there is no standard list. */
+export const websiteHostingOptions = (sites: readonly Pick<Website, "hostingPlan">[]) =>
+  namesInUse([], sites.map((s) => s.hostingPlan));
+
+/** Offered for a client-held domain or hosting; any other can be typed (0026). */
+export const WEBSITE_PROVIDERS = ["GoDaddy", "Hostinger", "BigRock", "Namecheap", "Vercel", "AWS"] as const;
+
+/** Every provider to offer: WEBSITE_PROVIDERS, then any typed for a domain or hosting. */
+export const websiteProviderOptions = (
+  sites: readonly Pick<Website, "domainProvider" | "hostingProvider">[],
+) => namesInUse(WEBSITE_PROVIDERS, sites.flatMap((s) => [s.domainProvider, s.hostingProvider]));
+
+/** A typed name already on the list takes the list's spelling. */
+export const listedSpelling = (options: readonly string[], typed: string) =>
+  options.find((o) => o.toLowerCase() === typed.trim().toLowerCase()) ?? typed.trim();
 
 export type WebsiteStatus = "Active" | "Off-boarded";
 export const WEBSITE_STATUSES: WebsiteStatus[] = ["Active", "Off-boarded"];
@@ -1235,6 +1280,13 @@ export interface Website {
   /** Whether Synovative holds - and pays for - the domain / the hosting. */
   synovativeDomain: boolean;
   synovativeHosting: boolean;
+  /**
+   * Where the client's domain / hosting is (GoDaddy, Hostinger, …), when
+   * Synovative does not hold it; empty otherwise (0026). Its login is a
+   * WebsiteCredential labelled CLIENT_DOMAIN_LOGIN / CLIENT_HOSTING_LOGIN.
+   */
+  domainProvider: string;
+  hostingProvider: string;
   status: WebsiteStatus;
   startDate: string | null;
   /** The next annual renewal; set by the database from the start date. */
@@ -1276,6 +1328,10 @@ export const CREDENTIAL_LABELS = [
   "cPanel / FTP",
   "Other",
 ];
+
+/** The logins the website form keeps for a client-held domain and hosting (0026). */
+export const CLIENT_DOMAIN_LOGIN = "Domain registrar";
+export const CLIENT_HOSTING_LOGIN = "Hosting";
 
 export interface WebsiteRenewal {
   id: string;
