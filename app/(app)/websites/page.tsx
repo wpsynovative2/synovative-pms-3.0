@@ -70,9 +70,24 @@ import {
  * Developers, Accounts & Finance and Business Development Executives. The
  * client is reminded from here: "Email client" opens a ready-written email in
  * the sender's own mail app - nothing is sent by the system.
+ *
+ * A site is Active, Under development, Waiting for client response or
+ * Off-boarded (0027). All but Off-boarded are still looked after, so their
+ * renewals are chased and the list shows them by default.
  */
 
 type RenewalFilter = "any" | "overdue" | "30" | "90";
+/** "current" is every status but Off-boarded: the sites still looked after. */
+type StatusFilter = WebsiteStatus | "current" | "all";
+
+/** Off-boarded sites keep their record but are no longer chased for renewal (0027). */
+const isOffBoarded = (w: Website) => w.status === "Off-boarded";
+
+/** The badge for a status other than Active; Off-boarded takes the plain one. */
+const STATUS_BADGE: Partial<Record<WebsiteStatus, string>> = {
+  "Under development": "border-st-inprogress/30 bg-st-inprogress/15 text-st-inprogress",
+  "Waiting for client response": "border-st-waiting/30 bg-st-waiting/15 text-st-waiting",
+};
 
 /** Days until a site's renewal; negative once it has passed. */
 const daysLeft = (w: Website) => (w.renewalDue ? daysBetween(todayISO(), w.renewalDue) : null);
@@ -138,7 +153,7 @@ function WebsitesScreen() {
   const mayManage = canManageWebsites(user);
 
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<WebsiteStatus | "all">("Active");
+  const [status, setStatus] = useState<StatusFilter>("current");
   const [build, setBuild] = useState<WebsiteBuild | "all">("all");
   const [renewal, setRenewal] = useState<RenewalFilter>("any");
   // A reminder links straight to its site.
@@ -148,12 +163,18 @@ function WebsitesScreen() {
   const [renewing, setRenewing] = useState<Website | null>(null);
 
   const buildOptions = useMemo(() => websiteBuildOptions(db.websites), [db.websites]);
-  const active = db.websites.filter((w) => w.status === "Active");
-  const dueSoon = active.filter((w) => {
+  // Renewals are chased for every site still looked after, live or not.
+  const current = db.websites.filter((w) => !isOffBoarded(w));
+  const live = current.filter((w) => w.status === "Active").length;
+  const notLive = [
+    [current.filter((w) => w.status === "Under development").length, "in development"],
+    [current.filter((w) => w.status === "Waiting for client response").length, "waiting on client"],
+  ] as const;
+  const dueSoon = current.filter((w) => {
     const d = daysLeft(w);
     return weRenew(w) && d !== null && d >= 0 && d <= 30;
   });
-  const overdue = active.filter((w) => {
+  const overdue = current.filter((w) => {
     const d = daysLeft(w);
     return weRenew(w) && d !== null && d < 0;
   });
@@ -161,7 +182,9 @@ function WebsitesScreen() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return db.websites
-      .filter((w) => status === "all" || w.status === status)
+      .filter((w) =>
+        status === "all" ? true : status === "current" ? !isOffBoarded(w) : w.status === status,
+      )
       .filter((w) => build === "all" || w.builtWith.trim().toLowerCase() === build.toLowerCase())
       .filter((w) => {
         if (renewal === "any") return true;
@@ -185,7 +208,7 @@ function WebsitesScreen() {
   }, [db.websites, query, status, build, renewal, companyById]);
 
   const open = openId ? db.websites.find((w) => w.id === openId) : undefined;
-  const filtered = query || status !== "Active" || build !== "all" || renewal !== "any";
+  const filtered = query || status !== "current" || build !== "all" || renewal !== "any";
 
   return (
     <div className="flex flex-col gap-5">
@@ -209,7 +232,17 @@ function WebsitesScreen() {
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Active websites" value={active.length} icon={<IconGlobe size={17} />} />
+        <StatTile
+          label="Active websites"
+          value={live}
+          icon={<IconGlobe size={17} />}
+          hint={
+            notLive
+              .filter(([n]) => n > 0)
+              .map(([n, what]) => `${n} ${what}`)
+              .join(" · ") || undefined
+          }
+        />
         <StatTile
           label="Renewing in 30 days"
           value={dueSoon.length}
@@ -224,7 +257,7 @@ function WebsitesScreen() {
         />
         <StatTile
           label="Off-boarded"
-          value={db.websites.length - active.length}
+          value={db.websites.length - current.length}
           tone="neutral"
         />
       </div>
@@ -237,13 +270,14 @@ function WebsitesScreen() {
           active={!!query.trim()}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <div className="w-full sm:w-40">
+        <div className="w-full sm:w-56">
           <Select
             value={status}
             active={status !== "all"}
-            onChange={(e) => setStatus(e.target.value as WebsiteStatus | "all")}
+            onChange={(e) => setStatus(e.target.value as StatusFilter)}
             aria-label="Status"
           >
+            <option value="current">All but off-boarded</option>
             {WEBSITE_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -360,7 +394,7 @@ function WebsiteRow({
   const user = currentUser!;
   const company = companyById(site.companyId);
   const days = daysLeft(site);
-  const offBoarded = site.status === "Off-boarded";
+  const offBoarded = isOffBoarded(site);
 
   return (
     <Card className={cx("flex flex-col gap-3 p-4 lg:flex-row lg:items-center", offBoarded && "opacity-70")}>
@@ -398,7 +432,9 @@ function WebsiteRow({
               <Badge className="border-brand-bright/30 bg-brand/15 text-brand-ink">Our hosting</Badge>
             ) : null}
             {!weRenew(site) ? <Badge>Client renews</Badge> : null}
-            {offBoarded ? <Badge>Off-boarded</Badge> : null}
+            {site.status !== "Active" ? (
+              <Badge className={STATUS_BADGE[site.status]}>{site.status}</Badge>
+            ) : null}
           </div>
         </div>
       </div>
@@ -516,12 +552,12 @@ function WebsiteDrawer({
         <div
           className={cx(
             "flex flex-wrap items-center gap-2 rounded-card border px-3 py-2.5",
-            renewalTone(site.status === "Off-boarded" ? null : days),
+            renewalTone(isOffBoarded(site) ? null : days),
           )}
         >
           <span className="text-[13px] font-medium">{renewalText(site)}</span>
           <span className="text-[11px] opacity-80">({renewalCovers(site)})</span>
-          {site.status === "Active" ? (
+          {!isOffBoarded(site) ? (
             <div className="ml-auto flex flex-wrap gap-1.5">
               <EmailClientButton site={site} />
               {canRenewWebsites(user) ? (
@@ -562,7 +598,9 @@ function WebsiteDrawer({
           </Fact>
           <Fact label="Start date">{formatDate(site.startDate)}</Fact>
           <Fact label="Renewal fee">{site.renewalFee > 0 ? formatINR(site.renewalFee) : "—"}</Fact>
-          <Fact label="Status">{site.status}</Fact>
+          <Fact label="Status">
+            <Badge className={STATUS_BADGE[site.status]}>{site.status}</Badge>
+          </Fact>
           <Fact label="Added by">{userById(site.createdBy)?.fullName ?? "—"}</Fact>
         </dl>
 
@@ -1227,7 +1265,7 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
               placeholder="e.g. Business Web Hosting 1"
             />
           </Field>
-          <Field label="Status">
+          <Field label="Status" hint="Off-boarded stops renewal reminders.">
             <Select
               value={form.status}
               onChange={(e) => set("status", e.target.value as WebsiteStatus)}

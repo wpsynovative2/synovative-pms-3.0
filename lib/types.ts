@@ -1259,8 +1259,22 @@ export const websiteProviderOptions = (
 export const listedSpelling = (options: readonly string[], typed: string) =>
   options.find((o) => o.toLowerCase() === typed.trim().toLowerCase()) ?? typed.trim();
 
-export type WebsiteStatus = "Active" | "Off-boarded";
-export const WEBSITE_STATUSES: WebsiteStatus[] = ["Active", "Off-boarded"];
+/**
+ * Where a site stands (0027). Every status but Off-boarded is still
+ * Synovative's to look after, so its renewal is chased whether it is live or
+ * not; Off-boarded keeps the record and stops that.
+ */
+export type WebsiteStatus =
+  | "Active"
+  | "Under development"
+  | "Waiting for client response"
+  | "Off-boarded";
+export const WEBSITE_STATUSES: WebsiteStatus[] = [
+  "Active",
+  "Under development",
+  "Waiting for client response",
+  "Off-boarded",
+];
 
 /**
  * A client website Synovative built or looks after (0020). Its domain and
