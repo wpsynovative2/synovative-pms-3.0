@@ -58,7 +58,7 @@ import {
 import { getSupabase } from "./supabase/client";
 import { isSupabaseConfigured } from "./supabase/config";
 import type { ChangeEntityType, ChangeEntry } from "./change-log";
-import { isAllotted, isContentEmpty, isStmType, stampJourney } from "./types";
+import { isAllotted, isContentEmpty, isDesignApproved, settleDesign, stampJourney } from "./types";
 import type {
   AppNotification,
   Workstation,
@@ -2313,14 +2313,11 @@ const linkActions = {
  * nothing moves. Mirrors complete_content_design().
  */
 function completeContentDesign(db: Database, approvedId: string): Database | null {
-  const approved = (id: string | null) =>
-    !!id && (id === approvedId || db.tasks.find((t) => t.id === id)?.status === "Approved");
   let moved = false;
   const contentEntries = db.contentEntries.map((e) => {
     if (e.stage !== "Ready To Design") return e;
     if (e.allottedTaskId !== approvedId && e.motionAllottedTaskId !== approvedId) return e;
-    if (!approved(e.allottedTaskId)) return e;
-    if (isStmType(e.type) && !approved(e.motionAllottedTaskId)) return e;
+    if (!isDesignApproved(e, db.tasks, approvedId)) return e;
     moved = true;
     return stampJourney(e, { ...e, stage: "Design Completed" });
   });
@@ -3635,8 +3632,9 @@ const crmActions = {
       ["content", "notifications"],
       (db) => ({
         ...db,
+        // A new type can settle a two-part piece's design (0028).
         contentEntries: db.contentEntries.map((x) =>
-          x.id === id ? stampJourney(x, { ...x, ...patch }, me()) : x,
+          x.id === id ? settleDesign(stampJourney(x, { ...x, ...patch }, me()), db.tasks) : x,
         ),
       }),
       (c) => run(c.from("content_bank").update(patchColumns(patch, CONTENT_COLUMNS)).eq("id", id)),
@@ -3733,21 +3731,28 @@ const crmActions = {
 
     void commit(
       created.length ? ["content", "tasks", "notifications"] : ["content", "notifications"],
-      (db) => ({
-        ...db,
-        tasks: [...db.tasks, ...created],
-        contentEntries: db.contentEntries.map((e) =>
-          e.id === entryId
-            ? stampJourney(e, {
-                ...e,
-                allottedTo: userId,
-                allottedTaskId: taskId,
-                motionAllottedTo: reelUserId,
-                motionAllottedTaskId: reelTaskId,
-              })
-            : e,
-        ),
-      }),
+      (db) => {
+        const tasks = [...db.tasks, ...created];
+        return {
+          ...db,
+          tasks,
+          // Allotted to a task already approved: its design is done (0028).
+          contentEntries: db.contentEntries.map((e) =>
+            e.id === entryId
+              ? settleDesign(
+                  stampJourney(e, {
+                    ...e,
+                    allottedTo: userId,
+                    allottedTaskId: taskId,
+                    motionAllottedTo: reelUserId,
+                    motionAllottedTaskId: reelTaskId,
+                  }),
+                  tasks,
+                )
+              : e,
+          ),
+        };
+      },
       async (c) => {
         for (const t of created) {
           await run(c.from("tasks").insert({ ...taskRow(t), created_by: me() }));
@@ -3817,16 +3822,21 @@ const crmActions = {
       ["content"],
       (db) => ({
         ...db,
+        // Marked ready after its design task was approved: on to Design
+        // Completed in the same step (0028).
         contentEntries: db.contentEntries.map((e) =>
           e.id === entryId
-            ? stampJourney(e, {
-                ...e,
-                stage,
-                scheduledOn,
-                carryMonth,
-                // The day it is scheduled for is its delivery date (0042).
-                deliveryDate: scheduledOn ?? e.deliveryDate,
-              })
+            ? settleDesign(
+                stampJourney(e, {
+                  ...e,
+                  stage,
+                  scheduledOn,
+                  carryMonth,
+                  // The day it is scheduled for is its delivery date (0042).
+                  deliveryDate: scheduledOn ?? e.deliveryDate,
+                }),
+                db.tasks,
+              )
             : e,
         ),
       }),

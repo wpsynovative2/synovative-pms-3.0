@@ -39,6 +39,7 @@ import {
   contentLabel,
   type ContentPlacement,
   isContentStarted,
+  isDesignApproved,
   isStmType,
   type ContentEntry,
 } from "@/lib/types";
@@ -333,6 +334,10 @@ export function ContentStageControl({ entry }: { entry: ContentEntry }) {
   const started = isContentStarted(entry);
   // A status picked by hand waits here until it is confirmed.
   const [confirming, setConfirming] = useState<StageValue | null>(null);
+  // Its design task is approved already: Ready To Design goes on to Design
+  // Completed in the same step (0028), so the dialog says where it will land.
+  const landsDesigned =
+    confirming?.stage === "Ready To Design" && isDesignApproved(entry, db.tasks);
 
   if (canSetContentStage(currentUser!, entry, task, project, db.tasks)) {
     return (
@@ -362,7 +367,11 @@ export function ContentStageControl({ entry }: { entry: ContentEntry }) {
           title={`Change the status to ${confirming?.stage ?? "Not set"}?`}
           body={`“${entry.title || "This piece"}” moves from ${entry.stage ?? "Not set"} to ${
             confirming?.stage ?? "Not set"
-          }. A status only moves forward, so it cannot be set back to an earlier one later; Cancelled and Carry Forwarded can be chosen at any time.`}
+          }.${
+            landsDesigned
+              ? " Its design task is already approved, so it goes straight on to Design Completed."
+              : ""
+          } A status only moves forward, so it cannot be set back to an earlier one later; Cancelled and Carry Forwarded can be chosen at any time.`}
           confirmLabel="Change status"
           danger={false}
         />

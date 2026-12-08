@@ -1000,6 +1000,34 @@ export function contentProgress(task: Task, entries: ContentEntry[]): ContentPro
   };
 }
 
+/** One CB type's share of content pieces, counted as `contentProgress` counts. */
+export interface ContentTypeCount {
+  type: ContentType;
+  target: number;
+  filled: number;
+  extras: number;
+}
+
+/**
+ * Content tasks' pieces added up by CB type, in CB type order: the slots of
+ * each type asked for, how many have a status, and the extras. An empty slot
+ * counts as the type it was raised with (0015). Pass the pieces of the tasks
+ * to count - one task's, or every content task's on a project.
+ */
+export function contentCountsByType(entries: ContentEntry[]): ContentTypeCount[] {
+  const totals = new Map<ContentType, ContentTypeCount>();
+  for (const e of entries) {
+    const row = totals.get(e.type) ?? { type: e.type, target: 0, filled: 0, extras: 0 };
+    if (e.slot === null) row.extras += 1;
+    else {
+      row.target += 1;
+      if (e.stage !== null) row.filled += 1;
+    }
+    totals.set(e.type, row);
+  }
+  return CONTENT_TYPES.filter((t) => totals.has(t)).map((t) => totals.get(t)!);
+}
+
 /* ------------------------------------------------- Comments & Minutes */
 
 /** Everything a comment or a set of minutes can be filed against. */
@@ -1737,6 +1765,33 @@ export function stampJourney(
   if (!out.allottedTo) out.allottedAt = null;
   else if (!prev || prev.allottedTo !== out.allottedTo) out.allottedAt = now;
   return out;
+}
+
+/**
+ * Whether a piece's design is approved: its static task and, for a two-part
+ * piece, its reel task too. `approvedId` counts as approved already - the task
+ * being approved in the same write. Mirrors content_design_approved() (0028).
+ */
+export function isDesignApproved(
+  e: Pick<ContentEntry, "type" | "allottedTaskId" | "motionAllottedTaskId">,
+  tasks: Pick<Task, "id" | "status">[],
+  approvedId: string | null = null,
+): boolean {
+  const approved = (id: string | null) =>
+    !!id && (id === approvedId || tasks.find((t) => t.id === id)?.status === "Approved");
+  return approved(e.allottedTaskId) && (!isStmType(e.type) || approved(e.motionAllottedTaskId));
+}
+
+/**
+ * A piece Ready To Design whose design is already approved goes straight on to
+ * Design Completed (0028): the writer marked it ready after the designer's
+ * task was approved, or it was allotted to an approved task. Only the tasks on
+ * screen are known here; the database decides, and the refetch shows it.
+ * Mirrors settle_content_design().
+ */
+export function settleDesign(e: ContentEntry, tasks: Pick<Task, "id" | "status">[]): ContentEntry {
+  if (e.stage !== "Ready To Design" || !isDesignApproved(e, tasks)) return e;
+  return stampJourney(e, { ...e, stage: "Design Completed" });
 }
 
 /**

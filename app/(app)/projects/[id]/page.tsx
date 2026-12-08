@@ -12,6 +12,7 @@ import { CollabPanel } from "@/components/collab/collab-panel";
 import { ProjectInvoices } from "@/components/invoice/invoice-parts";
 import { RecentChanges } from "@/components/collab/recent-changes";
 import { ContentDetailScreen, ContentLinkRow } from "@/components/content/content-view";
+import { ContentTypeCounts } from "@/components/content/piece-types";
 import { ProjectDriveControls } from "@/components/project/project-drive";
 import { AssignTasksDialog, assignableTo } from "@/components/task/assign-tasks-dialog";
 import { ProjectFormModal } from "@/components/project/project-form";
@@ -85,9 +86,8 @@ import {
 import { useStore } from "@/lib/store";
 import { formatDuration, taskElapsedMs } from "@/lib/time";
 import {
-  CONTENT_TYPES,
+  contentCountsByType,
   isContentEmpty,
-  type ContentType,
   type Expense,
   type TaskStatus,
   type User,
@@ -173,18 +173,9 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
    */
   const piecesByType = useMemo(() => {
     const contentTasks = new Set(tasks.filter((t) => t.kind === "content").map((t) => t.id));
-    const totals = new Map<ContentType, { target: number; filled: number; extras: number }>();
-    for (const e of db.contentEntries) {
-      if (!e.taskId || !contentTasks.has(e.taskId)) continue;
-      const row = totals.get(e.type) ?? { target: 0, filled: 0, extras: 0 };
-      if (e.slot === null) row.extras += 1;
-      else {
-        row.target += 1;
-        if (e.stage !== null) row.filled += 1;
-      }
-      totals.set(e.type, row);
-    }
-    return CONTENT_TYPES.filter((t) => totals.has(t)).map((t) => ({ type: t, ...totals.get(t)! }));
+    return contentCountsByType(
+      db.contentEntries.filter((e) => !!e.taskId && contentTasks.has(e.taskId)),
+    );
   }, [tasks, db.contentEntries]);
 
   const stats = useMemo(
@@ -331,20 +322,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
               <Badge>
                 {formatDate(project.startDate)} → {formatDate(project.deadline)}
               </Badge>
-              {piecesByType.map((p) => (
-                <span
-                  key={p.type}
-                  title={`${p.type}: ${p.filled} of ${p.target} pieces written${p.extras ? `, plus ${p.extras} extra` : ""}`}
-                >
-                  <Badge className="border-brand-bright/30 bg-brand/10 text-brand-ink">
-                    {p.type}
-                    <span className="font-mono">
-                      {p.filled}/{p.target}
-                      {p.extras ? ` +${p.extras}` : ""}
-                    </span>
-                  </Badge>
-                </span>
-              ))}
+              <ContentTypeCounts counts={piecesByType} />
               {/* A project selling a 3D walkthrough has its own Drive folder (0015). */}
               <ProjectDriveControls project={project} />
             </div>

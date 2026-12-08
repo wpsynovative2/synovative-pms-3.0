@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AllotDialog } from "@/components/content/allot-dialog";
 import { ContentComposer } from "@/components/content/content-form";
+import { ContentTypeCounts } from "@/components/content/piece-types";
 import { SplitContentTaskDialog } from "@/components/content/content-task-sharing";
 import {
   ContentDetailScreen,
@@ -33,6 +34,7 @@ import { formatDate } from "@/lib/calendar";
 import { useStore } from "@/lib/store";
 import {
   isStmType,
+  contentCountsByType,
   contentLabel,
   contentProgress,
   isContentEmpty,
@@ -82,6 +84,7 @@ export function TaskContentSection({
   const reading = readingId ? db.contentEntries.find((e) => e.id === readingId) : undefined;
   const batch = isContentTask(task);
   const progress = contentProgress(task, db.contentEntries);
+  const byType = contentCountsByType(entries);
 
   /*
    * A designer's own task carries no content of its own - the writer filed it
@@ -139,14 +142,20 @@ export function TaskContentSection({
       {/* The batch at a glance: what was asked for, and how much stands. */}
       {batch ? (
         <div className="mb-3 rounded-card border border-line bg-surface-2 px-3 py-2.5">
-          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
-            <span className="font-mono text-[15px] font-semibold text-ink">
-              {progress.filled}
-              <span className="text-ink-faint">/{progress.target}</span>
-              {progress.extras ? (
-                <span className="ml-1.5 text-[13px] text-st-submitted">+ {progress.extras}</span>
-              ) : null}
-            </span>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="font-mono text-[15px] font-semibold text-ink">
+                {progress.filled}
+                <span className="text-ink-faint">/{progress.target}</span>
+                {progress.extras ? (
+                  <span className="ml-1.5 text-[13px] text-st-submitted">+ {progress.extras}</span>
+                ) : null}
+              </span>
+              {/* The same count split by CB type: "Static Design 7/7". */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ContentTypeCounts counts={byType} />
+              </div>
+            </div>
             <span className="text-[11px] text-ink-faint">
               {progress.filled < progress.target
                 ? `${progress.target - progress.filled} without a status`

@@ -1,11 +1,12 @@
 "use client";
 
-import { Select } from "@/components/ui/primitives";
+import { Badge, Select } from "@/components/ui/primitives";
 import {
   CONTENT_PLACEMENTS,
   CONTENT_TYPES,
   type ContentPlacement,
   type ContentType,
+  type ContentTypeCount,
 } from "@/lib/types";
 
 /*
@@ -14,6 +15,27 @@ import {
  * rows of the project and OBC forms. Two dropdowns per piece, plus one of each
  * to set them all at once.
  */
+
+/**
+ * Each CB type's count as a chip - "Static Design 7/7", extras as "+2" - on a
+ * content task and, added up over all of them, on its project.
+ */
+export function ContentTypeCounts({ counts }: { counts: ContentTypeCount[] }) {
+  return counts.map((p) => (
+    <span
+      key={p.type}
+      title={`${p.type}: ${p.filled} of ${p.target} pieces written${p.extras ? `, plus ${p.extras} extra` : ""}`}
+    >
+      <Badge className="border-brand-bright/30 bg-brand/10 text-brand-ink">
+        {p.type}
+        <span className="font-mono">
+          {p.target ? `${p.filled}/${p.target}` : ""}
+          {p.extras ? `${p.target ? " " : ""}+${p.extras}` : ""}
+        </span>
+      </Badge>
+    </span>
+  ));
+}
 
 /** What a piece is until someone says otherwise - as the database has it. */
 export const DEFAULT_CONTENT_TYPE: ContentType = "Static Design";
