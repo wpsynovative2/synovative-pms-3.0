@@ -6,6 +6,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import {
   IconChevronDown,
   IconCopy,
+  IconDownload,
   IconEdit,
   IconExternal,
   IconEye,
@@ -15,6 +16,7 @@ import {
   IconRepeat,
   IconSend,
   IconTrash,
+  IconUpload,
   IconWarning,
 } from "@/components/ui/icons";
 import { ConfirmDialog, Drawer, Modal } from "@/components/ui/modal";
@@ -35,7 +37,17 @@ import {
 } from "@/components/ui/primitives";
 import { SearchSelect } from "@/components/ui/selects";
 import { formatINR } from "@/lib/analytics";
-import { daysBetween, formatDate, todayISO } from "@/lib/calendar";
+import { daysBetween, formatDate, formatDateTime, todayISO } from "@/lib/calendar";
+import {
+  ENV_FILE_VERSIONS,
+  countEnvVariables,
+  envByteLength,
+  envContentProblem,
+  envDownloadName,
+  projectEnvFileName,
+  readEnvFile,
+  saveTextFile,
+} from "@/lib/env-files";
 import {
   canManageWebsites,
   canRenewWebsites,
@@ -50,6 +62,7 @@ import {
   CLIENT_HOSTING_LOGIN,
   CREDENTIAL_LABELS,
   WEBSITE_STATUSES,
+  isGoogleSheetUrl,
   listedSpelling,
   websiteBuildOptions,
   websiteHostingOptions,
@@ -57,8 +70,10 @@ import {
   type Website,
   type WebsiteBuild,
   type WebsiteCredential,
+  type WebsiteEnvFile,
   type WebsiteStatus,
 } from "@/lib/types";
+import { formatBytes } from "@/lib/thumbnail";
 
 /*
  * Websites (0020): the client sites Synovative builds and looks after, their
@@ -70,6 +85,9 @@ import {
  * Developers, Accounts & Finance and Business Development Executives. The
  * client is reminded from here: "Email client" opens a ready-written email in
  * the sender's own mail app - nothing is sent by the system.
+ *
+ * A coded site's environment file is kept here too (0030), encrypted with
+ * Supabase Vault, for the same people who see its passwords.
  *
  * A site is Active, Under development, Waiting for client response or
  * Off-boarded (0027). All but Off-boarded are still looked after, so their
@@ -584,6 +602,20 @@ function WebsiteDrawer({
               "—"
             )}
           </Fact>
+          <Fact label="Enquiry sheet">
+            {site.enquirySheetUrl ? (
+              <a
+                href={site.enquirySheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-brand-bright hover:underline"
+              >
+                Open sheet <IconExternal size={12} />
+              </a>
+            ) : (
+              "—"
+            )}
+          </Fact>
           <Fact label="Company">{companyById(site.companyId)?.name ?? "—"}</Fact>
           {canSeeClients(user) ? (
             <Fact label="Client contact">{client ? client.fullName : "—"}</Fact>
@@ -611,6 +643,7 @@ function WebsiteDrawer({
         ) : null}
 
         {canSeeWebsitePasswords(user) ? <Logins site={site} /> : null}
+        {canSeeWebsitePasswords(user) ? <EnvFiles site={site} /> : null}
 
         <section>
           <h3 className="mb-2 text-[11px] font-medium tracking-wide text-ink-muted uppercase">
@@ -648,7 +681,7 @@ function WebsiteDrawer({
           onClose();
         }}
         title="Delete this website?"
-        body="Its logins and renewal history are deleted with it. To keep them, mark it Off-boarded instead."
+        body="Its logins, environment file and renewal history are deleted with it. To keep them, mark it Off-boarded instead."
         confirmLabel="Delete website"
       />
     </Drawer>
@@ -954,6 +987,367 @@ function CredentialModal({
 
 /* --------------------------------------------------------------- renewal */
 
+/* ------------------------------------------------------ environment file */
+
+/**
+ * The site's environment file (0030), for those who may see passwords. Each
+ * upload is a new version, the newest is current, and five are kept. The
+ * contents come out of Vault only when someone views or downloads a version,
+ * and the database logs which.
+ */
+function EnvFiles({ site }: { site: Website }) {
+  const { db, userById, revealWebsiteEnvFile, deleteWebsiteEnvFile, showToast } = useStore();
+  const [uploading, setUploading] = useState(false);
+  const [viewing, setViewing] = useState<{ file: WebsiteEnvFile; content: string } | null>(null);
+  const [deleting, setDeleting] = useState<WebsiteEnvFile | null>(null);
+  const [showEarlier, setShowEarlier] = useState(false);
+  // The version being read, so only its buttons wait.
+  const [busy, setBusy] = useState<string | null>(null);
+  const versions = db.websiteEnvFiles
+    .filter((f) => f.websiteId === site.id)
+    .sort((a, b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt));
+  const [current, ...earlier] = versions;
+
+  const read = async (file: WebsiteEnvFile, action: "view" | "download") => {
+    setBusy(file.id);
+    try {
+      return await revealWebsiteEnvFile(file.id, action);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Couldn't read the environment file.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const view = async (file: WebsiteEnvFile) => {
+    const content = await read(file, "view");
+    if (content !== null) setViewing({ file, content });
+  };
+  const download = async (file: WebsiteEnvFile) => {
+    const content = await read(file, "download");
+    if (content !== null) saveTextFile(envDownloadName(site.name, file.fileName), content);
+  };
+
+  const actions = (file: WebsiteEnvFile) => (
+    <div className="ml-auto flex gap-1">
+      <Button size="sm" disabled={busy === file.id} onClick={() => void view(file)}>
+        <IconEye size={13} /> View
+      </Button>
+      <Button size="sm" disabled={busy === file.id} onClick={() => void download(file)}>
+        <IconDownload size={13} /> Download
+      </Button>
+      <Button
+        size="sm"
+        variant="danger"
+        aria-label={`Delete ${file.fileName} uploaded ${formatDateTime(file.uploadedAt)}`}
+        onClick={() => setDeleting(file)}
+      >
+        <IconTrash size={13} />
+      </Button>
+    </div>
+  );
+  const meta = (file: WebsiteEnvFile) =>
+    `${file.variableCount} ${file.variableCount === 1 ? "variable" : "variables"} · ${formatBytes(file.sizeBytes)} · ${userById(file.uploadedBy)?.fullName ?? "Someone"}, ${formatDateTime(file.uploadedAt)}`;
+
+  const deleteBody = !deleting
+    ? ""
+    : deleting.id === current?.id && earlier.length > 0
+      ? `This version is deleted for good, and the one uploaded ${formatDateTime(earlier[0].uploadedAt)} becomes current.`
+      : "This version is deleted for good.";
+
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-[11px] font-medium tracking-wide text-ink-muted uppercase">
+          Environment file
+          <span className="ml-2 font-normal tracking-normal text-ink-faint normal-case">
+            Encrypted · each view and download is logged
+          </span>
+        </h3>
+        <Button size="sm" onClick={() => setUploading(true)}>
+          <IconUpload size={13} /> {current ? "New version" : "Upload .env"}
+        </Button>
+      </div>
+
+      {!current ? (
+        <p className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[12px] text-ink-faint">
+          No environment file kept for this website yet.
+        </p>
+      ) : (
+        <div className="rounded-card border border-line-soft bg-surface-2 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[13px] font-medium text-ink">{current.fileName}</span>
+            {earlier.length > 0 ? <Badge>Current</Badge> : null}
+            {actions(current)}
+          </div>
+          <p className="mt-1.5 text-[11px] text-ink-faint">{meta(current)}</p>
+          {current.note ? (
+            <p className="mt-1 text-[12px] whitespace-pre-wrap text-ink-muted">{current.note}</p>
+          ) : null}
+          <p className="mt-1.5 text-[11px] text-ink-faint">
+            Downloads as{" "}
+            <span className="font-mono text-ink-muted">{envDownloadName(site.name, current.fileName)}</span>
+            {current.fileName.startsWith(".") ? (
+              <>
+                {" "}
+                - rename it to <span className="font-mono text-ink-muted">{current.fileName}</span> in the
+                project.
+              </>
+            ) : null}
+          </p>
+
+          {earlier.length > 0 ? (
+            <div className="mt-2.5 border-t border-line-soft pt-2">
+              <button
+                onClick={() => setShowEarlier((s) => !s)}
+                aria-expanded={showEarlier}
+                className="flex items-center gap-1 text-[11px] text-ink-muted hover:text-ink"
+              >
+                <IconChevronDown
+                  size={12}
+                  className={cx("transition-transform", showEarlier ? "" : "-rotate-90")}
+                />
+                Earlier versions ({earlier.length})
+              </button>
+              {showEarlier ? (
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {earlier.map((f) => (
+                    <li key={f.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-surface px-2.5 py-2">
+                      <div className="min-w-0">
+                        <p className="font-mono text-[12px] text-ink">{f.fileName}</p>
+                        <p className="text-[11px] text-ink-faint">{meta(f)}</p>
+                        {f.note ? <p className="text-[11px] text-ink-muted">{f.note}</p> : null}
+                      </div>
+                      {actions(f)}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {uploading ? (
+        <EnvFileUploadModal
+          site={site}
+          current={current}
+          versionCount={versions.length}
+          onClose={() => setUploading(false)}
+        />
+      ) : null}
+      {viewing ? (
+        <EnvFileViewer
+          site={site}
+          file={viewing.file}
+          content={viewing.content}
+          downloading={busy === viewing.file.id}
+          onDownload={() => void download(viewing.file)}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting && deleteWebsiteEnvFile(deleting.id)}
+        title={`Delete this ${deleting?.fileName ?? "file"}?`}
+        body={deleteBody}
+        confirmLabel="Delete version"
+      />
+    </section>
+  );
+}
+
+function EnvFileUploadModal({
+  site,
+  current,
+  versionCount,
+  onClose,
+}: {
+  site: Website;
+  current: WebsiteEnvFile | undefined;
+  versionCount: number;
+  onClose: () => void;
+}) {
+  const { saveWebsiteEnvFile } = useStore();
+  const [picked, setPicked] = useState<{ name: string; content: string } | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [fileName, setFileName] = useState(current?.fileName ?? ".env.local");
+  const [note, setNote] = useState("");
+  const [touched, setTouched] = useState(false);
+  const content = picked ? picked.content : pasted;
+  const problem = envContentProblem(content);
+  const nameMissing = !fileName.trim();
+
+  const pick = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    // Cleared, so picking the same file again after a fix still reads it.
+    input.value = "";
+    if (!file) return;
+    const read = await readEnvFile(file);
+    if ("error" in read) {
+      setPicked(null);
+      setPickError(read.error);
+      return;
+    }
+    setPickError(null);
+    setPicked({ name: file.name, content: read.content });
+    setFileName(projectEnvFileName(file.name));
+  };
+
+  const save = () => {
+    setTouched(true);
+    if (problem || nameMissing) return;
+    saveWebsiteEnvFile({ websiteId: site.id, fileName: fileName.trim(), content, note });
+    onClose();
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={current ? "Upload a new version" : "Upload environment file"}
+      subtitle={`${site.name}. Encrypted with Supabase Vault; only Super Admins, Admins and Website Developers can view or download it, and each time is logged.`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save}>
+            <IconUpload size={13} /> Upload
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Field
+          label="File"
+          hint="The .env or .env.local from the site's project. On a Mac, press ⌘ ⇧ . in the picker to show hidden files."
+          error={pickError ?? undefined}
+        >
+          <input
+            type="file"
+            onChange={(e) => void pick(e.currentTarget)}
+            className="w-full rounded-[10px] border border-line bg-surface-2 px-3 py-2 text-[12px] text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-3 file:px-3 file:py-1.5 file:text-[12px] file:text-ink hover:file:bg-brand/30"
+          />
+          {picked ? (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-faint">
+              <span>
+                Picked <span className="font-mono text-ink-muted">{picked.name}</span> ·{" "}
+                {countEnvVariables(picked.content)} variables · {formatBytes(envByteLength(picked.content))}
+              </span>
+              <button type="button" onClick={() => setPicked(null)} className="text-st-rejected hover:underline">
+                Remove
+              </button>
+            </p>
+          ) : null}
+        </Field>
+
+        {!picked ? (
+          <Field
+            label="Or paste it"
+            hint={pasted.trim() ? `${countEnvVariables(pasted)} variables` : undefined}
+            error={touched && problem ? problem : undefined}
+          >
+            <Textarea
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value)}
+              rows={8}
+              spellCheck={false}
+              autoComplete="off"
+              className="font-mono text-[12px]"
+              placeholder={"DATABASE_URL=…\nNEXT_PUBLIC_SITE_URL=…"}
+            />
+          </Field>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Name in the project"
+            required
+            hint="What the file is called in the site's code."
+            error={touched && nameMissing ? "Required." : undefined}
+          >
+            <Input
+              value={fileName}
+              onChange={(e) => setFileName(e.target.value)}
+              maxLength={100}
+              className="font-mono"
+              placeholder=".env.local"
+            />
+          </Field>
+          <Field label="Note">
+            <Input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={500}
+              placeholder="e.g. Production keys after rotation"
+            />
+          </Field>
+        </div>
+
+        {versionCount >= ENV_FILE_VERSIONS ? (
+          <p className="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-ink-muted">
+            {ENV_FILE_VERSIONS} versions are kept: uploading this deletes the oldest.
+          </p>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+function EnvFileViewer({
+  site,
+  file,
+  content,
+  downloading,
+  onDownload,
+  onClose,
+}: {
+  site: Website;
+  file: WebsiteEnvFile;
+  content: string;
+  downloading: boolean;
+  onDownload: () => void;
+  onClose: () => void;
+}) {
+  const { showToast } = useStore();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      showToast(`${file.fileName} copied.`, "success");
+    } catch {
+      showToast("Couldn't copy - your browser blocked clipboard access.");
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={file.fileName}
+      subtitle={`${site.name} · uploaded ${formatDateTime(file.uploadedAt)}`}
+      footer={
+        <>
+          <Button onClick={() => void copy()}>
+            <IconCopy size={13} /> Copy all
+          </Button>
+          <Button disabled={downloading} onClick={onDownload}>
+            <IconDownload size={13} /> Download
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            Close
+          </Button>
+        </>
+      }
+    >
+      <pre className="max-h-[60vh] overflow-auto rounded-lg border border-line-soft bg-surface-2 px-3 py-2.5 font-mono text-[12px] leading-relaxed whitespace-pre text-ink">
+        {content}
+      </pre>
+    </Modal>
+  );
+}
+
 function RenewModal({ site, onClose }: { site: Website; onClose: () => void }) {
   const { markWebsiteRenewed } = useStore();
   const [amount, setAmount] = useState(site.renewalFee > 0 ? String(site.renewalFee) : "");
@@ -1033,6 +1427,7 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
     synovativeHosting: site?.synovativeHosting ?? true,
     domainProvider: site?.domainProvider ?? "",
     hostingProvider: site?.hostingProvider ?? "",
+    enquirySheetUrl: site?.enquirySheetUrl ?? "",
     status: site?.status ?? "Active",
     startDate: site?.startDate ?? null,
     renewalDue: site?.renewalDue ?? null,
@@ -1075,7 +1470,9 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
   const providerOptions = useMemo(() => websiteProviderOptions(db.websites), [db.websites]);
   const nameMissing = !form.name.trim();
   const buildMissing = !form.builtWith.trim();
-  const valid = !nameMissing && !buildMissing;
+  const sheetUrl = form.enquirySheetUrl.trim();
+  const sheetInvalid = !!sheetUrl && !isGoogleSheetUrl(sheetUrl);
+  const valid = !nameMissing && !buildMissing && !sheetInvalid;
 
   const save = () => {
     setTouched(true);
@@ -1091,6 +1488,7 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
       hostingProvider: form.synovativeHosting
         ? ""
         : listedSpelling(providerOptions, form.hostingProvider),
+      enquirySheetUrl: sheetUrl,
       clientEmail: form.clientEmail.trim(),
       notes: form.notes.trim(),
       renewalDue: renewalByHand
@@ -1102,12 +1500,13 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
     let siteId: string;
     if (site) {
       // Named only when they change, so an edit still saves on a database
-      // that has not run 0026.
-      const { domainProvider, hostingProvider, ...rest } = payload;
+      // that has not run 0026 / 0029.
+      const { domainProvider, hostingProvider, enquirySheetUrl, ...rest } = payload;
       updateWebsite(site.id, {
         ...rest,
         ...(domainProvider !== site.domainProvider ? { domainProvider } : {}),
         ...(hostingProvider !== site.hostingProvider ? { hostingProvider } : {}),
+        ...(enquirySheetUrl !== site.enquirySheetUrl ? { enquirySheetUrl } : {}),
       });
       siteId = site.id;
     } else {
@@ -1182,6 +1581,23 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
             />
           </Field>
         </div>
+
+        <Field
+          label="Enquiry form sheet"
+          hint="The Google Sheet the site's enquiry forms deliver to."
+          error={
+            touched && sheetInvalid
+              ? "Paste the sheet's link: https://docs.google.com/spreadsheets/d/…"
+              : undefined
+          }
+        >
+          <Input
+            type="url"
+            value={form.enquirySheetUrl}
+            onChange={(e) => set("enquirySheetUrl", e.target.value)}
+            placeholder="https://docs.google.com/spreadsheets/d/…"
+          />
+        </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Company">

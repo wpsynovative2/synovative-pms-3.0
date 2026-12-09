@@ -1283,6 +1283,13 @@ export const websiteProviderOptions = (
   sites: readonly Pick<Website, "domainProvider" | "hostingProvider">[],
 ) => namesInUse(WEBSITE_PROVIDERS, sites.flatMap((s) => [s.domainProvider, s.hostingProvider]));
 
+/**
+ * A link to a Google Sheet, as copied from the browser or the Share dialog.
+ * The database takes any https address (0029); the form holds to this.
+ */
+export const isGoogleSheetUrl = (url: string) =>
+  /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]+/i.test(url.trim());
+
 /** A typed name already on the list takes the list's spelling. */
 export const listedSpelling = (options: readonly string[], typed: string) =>
   options.find((o) => o.toLowerCase() === typed.trim().toLowerCase()) ?? typed.trim();
@@ -1329,6 +1336,8 @@ export interface Website {
    */
   domainProvider: string;
   hostingProvider: string;
+  /** The Google Sheet the site's enquiry forms deliver to; empty when not set (0029). */
+  enquirySheetUrl: string;
   status: WebsiteStatus;
   startDate: string | null;
   /** The next annual renewal; set by the database from the start date. */
@@ -1374,6 +1383,25 @@ export const CREDENTIAL_LABELS = [
 /** The logins the website form keeps for a client-held domain and hosting (0026). */
 export const CLIENT_DOMAIN_LOGIN = "Domain registrar";
 export const CLIENT_HOSTING_LOGIN = "Hosting";
+
+/**
+ * One uploaded version of a website's environment file (0030). The contents
+ * are a Supabase Vault secret and are never loaded with it: they are read on
+ * demand through `revealWebsiteEnvFile`, which the database logs. A site's
+ * newest version is its current file. Seen only by `canSeeWebsitePasswords`.
+ */
+export interface WebsiteEnvFile {
+  id: string;
+  websiteId: string;
+  /** What the file is called in the site's project: ".env.local", ".env", … */
+  fileName: string;
+  sizeBytes: number;
+  /** Lines of NAME=value, for show (`countEnvVariables`). */
+  variableCount: number;
+  note: string;
+  uploadedBy: string | null;
+  uploadedAt: string;
+}
 
 export interface WebsiteRenewal {
   id: string;
@@ -1730,6 +1758,7 @@ export interface Database {
   websites: Website[];
   websiteCredentials: WebsiteCredential[];
   websiteRenewals: WebsiteRenewal[];
+  websiteEnvFiles: WebsiteEnvFile[];
   invoices: Invoice[];
   invoiceCalls: InvoiceCall[];
   invoiceLinks: InvoiceLink[];

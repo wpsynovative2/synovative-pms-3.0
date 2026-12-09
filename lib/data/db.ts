@@ -46,6 +46,7 @@ import type {
   Website,
   WebsiteCredential,
   WebsiteRenewal,
+  WebsiteEnvFile,
   Workstation,
   InventoryItem,
   InventoryEvent,
@@ -134,6 +135,7 @@ export const EMPTY_DB: Database = {
   websites: [],
   websiteCredentials: [],
   websiteRenewals: [],
+  websiteEnvFiles: [],
   invoices: [],
   invoiceCalls: [],
   invoiceLinks: [],
@@ -1131,7 +1133,7 @@ async function loadCollab(sb: SupabaseClient): Promise<Partial<Database>> {
  * is not granted, so it is never asked for.
  */
 async function loadWebsites(sb: SupabaseClient): Promise<Partial<Database>> {
-  const [sites, creds, renewals] = await Promise.all([
+  const [sites, creds, renewals, envFiles] = await Promise.all([
     fetchAll(sb, "websites", "name", "id"),
     fetchColumns(
       sb,
@@ -1142,6 +1144,7 @@ async function loadWebsites(sb: SupabaseClient): Promise<Partial<Database>> {
       "id",
     ),
     fetchAll(sb, "website_renewals", "renewed_on", "id"),
+    loadEnvFileRows(sb),
   ]);
   const websites: Website[] = sites.map((r) => ({
     id: str(r.id),
@@ -1156,6 +1159,7 @@ async function loadWebsites(sb: SupabaseClient): Promise<Partial<Database>> {
     synovativeHosting: !!r.synovative_hosting,
     domainProvider: str(r.domain_provider),
     hostingProvider: str(r.hosting_provider),
+    enquirySheetUrl: str(r.enquiry_sheet_url),
     status: (r.status as Website["status"]) ?? "Active",
     startDate: nullable(r.start_date) ? dateOnly(r.start_date) : null,
     renewalDue: nullable(r.renewal_due) ? dateOnly(r.renewal_due) : null,
@@ -1190,7 +1194,42 @@ async function loadWebsites(sb: SupabaseClient): Promise<Partial<Database>> {
     }))
     // Most recent first.
     .reverse();
-  return { websites, websiteCredentials, websiteRenewals };
+  const websiteEnvFiles: WebsiteEnvFile[] = envFiles
+    .map((r) => ({
+      id: str(r.id),
+      websiteId: str(r.website_id),
+      fileName: str(r.file_name),
+      sizeBytes: num(r.size_bytes),
+      variableCount: num(r.variable_count),
+      note: str(r.note),
+      uploadedBy: nullable(r.uploaded_by),
+      uploadedAt: str(r.uploaded_at),
+    }))
+    // Newest first: the first of a site's is its current file.
+    .reverse();
+  return { websites, websiteCredentials, websiteRenewals, websiteEnvFiles };
+}
+
+/*
+ * Environment files (0030): what may be listed, never the contents (a Vault
+ * secret, read through reveal_website_env_file) nor secret_id, which is not
+ * granted. RLS returns rows only to those who may see passwords. A database
+ * that has not run 0030 has no table; that reads as no files rather than
+ * failing the whole websites scope.
+ */
+async function loadEnvFileRows(sb: SupabaseClient): Promise<Row[]> {
+  try {
+    return await fetchColumns(
+      sb,
+      "website_env_files",
+      "id, website_id, file_name, size_bytes, variable_count, note, uploaded_by, uploaded_at",
+      "uploaded_at",
+      "id",
+    );
+  } catch (e) {
+    if (e instanceof Error && /could not find the table|does not exist/i.test(e.message)) return [];
+    throw e;
+  }
 }
 
 /*
@@ -1718,6 +1757,7 @@ export const WEBSITE_COLUMNS: Record<string, string> = {
   synovativeHosting: "synovative_hosting",
   domainProvider: "domain_provider",
   hostingProvider: "hosting_provider",
+  enquirySheetUrl: "enquiry_sheet_url",
   status: "status",
   startDate: "start_date",
   renewalDue: "renewal_due",

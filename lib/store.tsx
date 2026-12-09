@@ -4,6 +4,7 @@ import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { todayISO } from "./calendar";
 import { followTaskCompletion } from "./completion";
 import { markWaiting } from "./dependencies";
+import { ENV_FILE_VERSIONS, countEnvVariables, envByteLength } from "./env-files";
 import { datesParam, restampGroups, type FreedTaskDates } from "./files";
 import { splitBlueprints } from "./recurrence";
 import { groupCodes, taskCodeIn } from "./task-groups";
@@ -114,6 +115,7 @@ import type {
   Website,
   WebsiteCredential,
   WebsiteRenewal,
+  WebsiteEnvFile,
 } from "./types";
 
 /*
@@ -150,6 +152,9 @@ function friendlyError(err: unknown): string {
   }
   if (/websites_built_with_check/.test(message)) {
     return "The database doesn't accept that technology yet - run migration 0025_website_builds.sql.";
+  }
+  if (/(save|reveal)_website_env_file|website_env_files/.test(message) && /could not find/i.test(message)) {
+    return "Environment files need migration 0030_website_env_files.sql to be run first.";
   }
   if (/link_groups_name_unique/.test(message)) {
     return "A group with that name already exists.";
@@ -577,6 +582,7 @@ const SLICE_SCOPE = {
   websites: "websites",
   websiteCredentials: "websites",
   websiteRenewals: "websites",
+  websiteEnvFiles: "websites",
   invoices: "invoices",
   invoiceCalls: "invoices",
   invoiceLinks: "invoices",
@@ -949,6 +955,11 @@ interface StoreValue {
   revealWebsitePassword: (credentialId: string) => Promise<string>;
   /** The renewal is done: recorded, and the due date moves on a year. */
   markWebsiteRenewed: (websiteId: string, amount: number | null, note: string) => void;
+  /** A new version of a site's environment file, encrypted in Vault (0030). */
+  saveWebsiteEnvFile: (input: WebsiteEnvFileInput) => void;
+  deleteWebsiteEnvFile: (id: string) => void;
+  /** Reads one version's contents from Vault; the database logs the read and why. */
+  revealWebsiteEnvFile: (id: string, action: "view" | "download") => Promise<string>;
 
   /**
    * Invoices from Zoho Books (0009). Fetching, syncing and refetching run on
@@ -2472,6 +2483,14 @@ const masterActions = {
 
 export type WebsiteInput = Omit<Website, "id" | "createdBy" | "createdAt">;
 
+export interface WebsiteEnvFileInput {
+  websiteId: string;
+  /** What it is called in the project: ".env.local", ".env", … */
+  fileName: string;
+  content: string;
+  note: string;
+}
+
 export interface WebsiteCredentialInput {
   /** Absent for a new login. */
   id?: string;
@@ -2955,9 +2974,10 @@ const websiteActions = {
     const site: Website = { ...input, id: newId(), createdBy: me(), createdAt: now() };
     const columns = patchColumns(input, WEBSITE_COLUMNS);
     // Empty is the default anyway; leaving them out lets a site be added on a
-    // database that has not run 0026 yet.
+    // database that has not run 0026 / 0029 yet.
     if (!input.domainProvider) delete columns.domain_provider;
     if (!input.hostingProvider) delete columns.hosting_provider;
+    if (!input.enquirySheetUrl) delete columns.enquiry_sheet_url;
     void commit(
       ["websites"],
       (db) => ({ ...db, websites: [...db.websites, site] }),
@@ -2985,6 +3005,7 @@ const websiteActions = {
         websites: db.websites.filter((w) => w.id !== id),
         websiteCredentials: db.websiteCredentials.filter((x) => x.websiteId !== id),
         websiteRenewals: db.websiteRenewals.filter((x) => x.websiteId !== id),
+        websiteEnvFiles: db.websiteEnvFiles.filter((x) => x.websiteId !== id),
       }),
       (c) => run(c.from("websites").delete().eq("id", id)),
     );
@@ -3033,6 +3054,60 @@ const websiteActions = {
   async revealWebsitePassword(credentialId: string): Promise<string> {
     const { data, error } = await sb().rpc("reveal_website_password", {
       p_credential_id: credentialId,
+    });
+    if (error) throw new Error(friendlyError(error));
+    return (data as string | null) ?? "";
+  },
+
+  saveWebsiteEnvFile(input: WebsiteEnvFileInput) {
+    const file: WebsiteEnvFile = {
+      id: newId(),
+      websiteId: input.websiteId,
+      fileName: input.fileName.trim() || ".env.local",
+      sizeBytes: envByteLength(input.content),
+      variableCount: countEnvVariables(input.content),
+      note: input.note.trim(),
+      uploadedBy: me(),
+      uploadedAt: now(),
+    };
+    void commit(
+      ["websites"],
+      (db) => {
+        // Newest first, and only as many as the database keeps.
+        const theirs = [file, ...db.websiteEnvFiles.filter((x) => x.websiteId === input.websiteId)];
+        const kept = new Set(theirs.slice(0, ENV_FILE_VERSIONS).map((x) => x.id));
+        return {
+          ...db,
+          websiteEnvFiles: [file, ...db.websiteEnvFiles].filter(
+            (x) => x.websiteId !== input.websiteId || kept.has(x.id),
+          ),
+        };
+      },
+      (c) =>
+        run(
+          c.rpc("save_website_env_file", {
+            p_id: file.id,
+            p_website_id: input.websiteId,
+            p_file_name: file.fileName,
+            p_content: input.content,
+            p_note: file.note,
+          }),
+        ),
+    );
+  },
+
+  deleteWebsiteEnvFile(id: string) {
+    void commit(
+      ["websites"],
+      (db) => ({ ...db, websiteEnvFiles: db.websiteEnvFiles.filter((x) => x.id !== id) }),
+      (c) => run(c.from("website_env_files").delete().eq("id", id)),
+    );
+  },
+
+  async revealWebsiteEnvFile(id: string, action: "view" | "download"): Promise<string> {
+    const { data, error } = await sb().rpc("reveal_website_env_file", {
+      p_id: id,
+      p_action: action,
     });
     if (error) throw new Error(friendlyError(error));
     return (data as string | null) ?? "";
