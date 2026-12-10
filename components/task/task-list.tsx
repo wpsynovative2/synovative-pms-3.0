@@ -6,6 +6,7 @@ import { IconFilter, IconTasks } from "@/components/ui/icons";
 import { Paged } from "@/components/ui/paged";
 import {
   Avatar,
+  Badge,
   Card,
   EmptyState,
   ProgressBar,
@@ -14,18 +15,37 @@ import {
   cx,
 } from "@/components/ui/primitives";
 import { MultiFilter } from "@/components/ui/selects";
+import { stageDetail, stageValueOf } from "@/components/content/stage-picker";
 import {
+  CONTENT_STAGE_STYLE,
   PRIORITIES,
   TASK_STATUS_STYLE,
   TASK_STATUSES,
 } from "@/lib/master-data";
 import { daysBetween, formatShortDate, todayISO } from "@/lib/calendar";
+import { canSeeClients } from "@/lib/permissions";
 import { useStore } from "@/lib/store";
 import { CrmChain, taskCrm } from "@/components/crm/crm-chain";
 import { isOpenOverdue } from "@/lib/analytics";
 import { formatDuration, isTimerRunning, taskElapsedMs } from "@/lib/time";
-import { contentProgress, isTaskWaiting, taskLabel } from "@/lib/types";
-import type { Priority, Project, Task, TaskStatus, User } from "@/lib/types";
+import {
+  CONTENT_STAGES,
+  allottedContent,
+  contentLabel,
+  contentProgress,
+  isTaskWaiting,
+  taskLabel,
+} from "@/lib/types";
+import type {
+  ContentEntry,
+  ContentStage,
+  Database,
+  Priority,
+  Project,
+  Task,
+  TaskStatus,
+  User,
+} from "@/lib/types";
 import {
   DueDate,
   OverdueBadge,
@@ -97,6 +117,44 @@ const PRIORITY_RANK: Record<Priority, number> = {
 /** The order a task moves through, rather than the alphabet. */
 const STATUS_RANK = new Map(TASK_STATUSES.map((s, i) => [s, i]));
 
+/** What the filters read besides the tasks: whose work each one is. */
+export type TaskSearchData = Pick<Database, "projects" | "companies" | "clients" | "properties">;
+
+/**
+ * The search box matches a task's title and tags, and whose work it is: its
+ * project's name, and the company, property and client contacts behind it -
+ * the project's, or an individual task's own (taskCrm). Client rows only reach
+ * people who may see clients (0020), so nobody else finds a task by a client's
+ * name either.
+ */
+function taskSearch(q: string, data: TaskSearchData | undefined): (t: Task) => boolean {
+  const has = (s: string | null | undefined) => !!s && s.toLowerCase().includes(q);
+  const projectById = new Map((data?.projects ?? []).map((p) => [p.id, p]));
+  const companies = new Map((data?.companies ?? []).map((c) => [c.id, c.name]));
+  const properties = new Map((data?.properties ?? []).map((p) => [p.id, p.name]));
+  const clients = new Map((data?.clients ?? []).map((c) => [c.id, c.fullName]));
+
+  const crmHit = (crm: ReturnType<typeof taskCrm>) =>
+    has(crm.companyId ? companies.get(crm.companyId) : null) ||
+    has(crm.fallbackCompany) ||
+    has(crm.propertyId ? properties.get(crm.propertyId) : null) ||
+    crm.clientIds.some((id) => has(clients.get(id)));
+
+  // Every task on a project shares its names, so each project is checked once.
+  const projectHit = new Map<string, boolean>();
+  return (t) => {
+    if (has(t.title) || t.tags.some(has)) return true;
+    const project = t.projectId ? projectById.get(t.projectId) : undefined;
+    if (!project) return crmHit(taskCrm(t, null));
+    let hit = projectHit.get(project.id);
+    if (hit === undefined) {
+      hit = has(project.name) || crmHit(taskCrm(t, project));
+      projectHit.set(project.id, hit);
+    }
+    return hit;
+  };
+}
+
 /**
  * Filters, then orders the list.
  *
@@ -104,24 +162,20 @@ const STATUS_RANK = new Map(TASK_STATUSES.map((s, i) => [s, i]));
  * so it stops competing with what still needs doing — the one rule that holds
  * across every sort.
  *
- * `projects` is only needed for the service filter, which reads the service
- * list off the task's project.
+ * `data` is what the search and the service filter read off a task's project
+ * and its company, property and clients.
  */
 export function applyTaskFilters(
   tasks: Task[],
   f: TaskFilterState,
-  projects?: Project[],
+  data?: TaskSearchData,
 ): Task[] {
   const q = f.query.trim().toLowerCase();
   const done = (t: Task) => (t.status === "Approved" ? 1 : 0);
-  const servicesOf = new Map((projects ?? []).map((p) => [p.id, p.services]));
+  const servicesOf = new Map((data?.projects ?? []).map((p) => [p.id, p.services]));
+  const matchesQuery = q ? taskSearch(q, data) : null;
   const matched = tasks.filter((t) => {
-    if (
-      q &&
-      !t.title.toLowerCase().includes(q) &&
-      !t.tags.some((x) => x.toLowerCase().includes(q))
-    )
-      return false;
+    if (matchesQuery && !matchesQuery(t)) return false;
     if (
       f.statuses.length &&
       !f.statuses.some((s) =>
@@ -192,7 +246,12 @@ export function TaskFilters({
   showAssignee?: boolean;
   showProject?: boolean;
 }) {
-  const { db } = useStore();
+  const { db, currentUser } = useStore();
+  // Client names are searchable only by those who may see clients (0020).
+  const searchPlaceholder =
+    currentUser && canSeeClients(currentUser)
+      ? "Search tasks, tags, projects, companies, clients, properties…"
+      : "Search tasks, tags, projects, companies, properties…";
 
   // Only services actually in play, so the list stays short and truthful.
   const services = useMemo(() => {
@@ -209,7 +268,7 @@ export function TaskFilters({
     <Card className="flex flex-wrap items-end gap-2.5 p-3.5">
       <SearchInput
         className="min-w-52 flex-1"
-        placeholder="Search tasks or tags…"
+        placeholder={searchPlaceholder}
         aria-label="Search tasks"
         value={value.query}
         active={!!value.query.trim()}
@@ -389,16 +448,18 @@ export function TaskFilters({
 /*
  * The task list is a table: one grid template shared by the header and every
  * row, so each column starts at the same place on every line. Columns drop
- * away as the list narrows - time and priority first, then due date - and a
- * hidden cell takes no space, so the template steps down with them. They
- * follow the width the list is given (container queries), not the screen: the
- * same rows sit in a half-width dashboard card.
+ * away as the list narrows - the allotted content's status first (it moves up
+ * beside the title), then time and priority, then due date - and a hidden
+ * cell takes no space, so the template steps down with them. They follow the
+ * width the list is given (container queries), not the screen: the same rows
+ * sit in a half-width dashboard card.
  */
 const TASK_GRID = cx(
   "grid items-center gap-x-4",
   "grid-cols-[minmax(0,1fr)_auto_auto]",
   "@3xl:grid-cols-[minmax(0,1fr)_6.5rem_12.5rem_11rem]",
   "@5xl:grid-cols-[minmax(0,1fr)_6.5rem_7rem_5.5rem_12.5rem_11rem]",
+  "@6xl:grid-cols-[minmax(0,1fr)_9rem_6.5rem_7rem_5.5rem_12.5rem_11rem]",
 );
 
 /** Column headings for a task table; pairs with TaskRow. */
@@ -412,6 +473,7 @@ export function TaskTableHeader() {
         )}
       >
         <span className="pl-5">Task</span>
+        <span className="hidden @6xl:block">Content</span>
         <span>Due</span>
         <span className="hidden text-right @5xl:block">Time / est.</span>
         <span className="hidden @5xl:block">Priority</span>
@@ -440,6 +502,8 @@ export function TaskRow({
   // A content task also shows how many of its pieces are written.
   const batch =
     task.kind === "content" ? contentProgress(task, db.contentEntries) : null;
+  // A designer's or reel editor's task shows where its allotted piece stands.
+  const pieces = allottedContent(task.id, db.contentEntries);
 
   return (
     <div className="@container border-b border-line-soft last:border-0">
@@ -473,6 +537,12 @@ export function TaskRow({
                   {batch.label}
                 </span>
               ) : null}
+              {/* Its own column once the list is wide enough. */}
+              {pieces.length ? (
+                <span className="shrink-0 @6xl:hidden">
+                  <ContentStages pieces={pieces} compact />
+                </span>
+              ) : null}
             </span>
             <span className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px] text-ink-faint">
               {showProject ? <ProjectChip project={project} /> : null}
@@ -504,6 +574,10 @@ export function TaskRow({
               </span>
             ) : null}
           </span>
+        </span>
+
+        <span className="hidden min-w-0 @6xl:block">
+          <ContentStages pieces={pieces} />
         </span>
 
         <span className="hidden @3xl:block">
@@ -586,6 +660,69 @@ function DueCell({ task }: { task: Task }) {
             : task.dueDate === today
               ? "Due today"
               : `in ${daysBetween(today, task.dueDate)} day${daysBetween(today, task.dueDate) === 1 ? "" : "s"}`}
+      </span>
+    </span>
+  );
+}
+
+/** Production order, so a task holding several pieces lists the least done first. */
+const STAGE_ORDER: (ContentStage | null)[] = [null, ...CONTENT_STAGES];
+
+/**
+ * The status of the content allotted to a task - Ready To Design, Design
+ * Completed and so on - the same badge the Content Bank shows. One piece
+ * names itself underneath; several (from before 0048) are grouped by status
+ * with a count. `compact` is the small chip that sits beside the title when
+ * the list is too narrow for the column.
+ */
+function ContentStages({
+  pieces,
+  compact = false,
+}: {
+  pieces: ContentEntry[];
+  compact?: boolean;
+}) {
+  if (pieces.length === 0) return null;
+  const groups = STAGE_ORDER.map((stage) => ({
+    stage,
+    pieces: pieces.filter((e) => e.stage === stage),
+  })).filter((g) => g.pieces.length);
+  const title = pieces
+    .map((e) => {
+      const detail = stageDetail(stageValueOf(e));
+      return `${contentLabel(e)}: ${e.stage ?? "Not set"}${detail ? ` ${detail}` : ""}`;
+    })
+    .join("\n");
+
+  if (compact) {
+    return (
+      <span className="flex items-center gap-1" title={title}>
+        {groups.map((g) => (
+          <span
+            key={g.stage ?? "unset"}
+            className={cx(
+              "rounded-full border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap",
+              g.stage ? CONTENT_STAGE_STYLE[g.stage] : "border-line bg-surface-2 text-ink-muted",
+            )}
+          >
+            {g.stage ?? "Not set"}
+            {g.pieces.length > 1 ? ` ×${g.pieces.length}` : ""}
+          </span>
+        ))}
+      </span>
+    );
+  }
+
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-0.5" title={title}>
+      {groups.map((g) => (
+        <Badge key={g.stage ?? "unset"} className={g.stage ? CONTENT_STAGE_STYLE[g.stage] : undefined}>
+          {g.stage ?? "Not set"}
+          {g.pieces.length > 1 ? <span className="font-mono">×{g.pieces.length}</span> : null}
+        </Badge>
+      ))}
+      <span className="max-w-full truncate text-[10px] text-ink-faint">
+        {pieces.length === 1 ? contentLabel(pieces[0]) : `${pieces.length} pieces`}
       </span>
     </span>
   );

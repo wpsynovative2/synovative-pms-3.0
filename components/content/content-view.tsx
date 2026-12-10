@@ -16,6 +16,7 @@ import {
 import {
   StageBadge,
   StagePicker,
+  stageValueOf,
   type StageValue,
 } from "@/components/content/stage-picker";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -380,20 +381,6 @@ export function ContentStageControl({ entry }: { entry: ContentEntry }) {
   }
   return <StageBadge value={value} />;
 }
-
-/**
- * A piece's stage and the date that goes with it, as the picker reads them. A
- * scheduled piece's day is its delivery date (0046).
- */
-export const stageValueOf = (entry: ContentEntry): StageValue => ({
-  stage: entry.stage,
-  date:
-    entry.stage === "Scheduled"
-      ? (entry.deliveryDate ?? entry.scheduledOn)
-      : entry.stage === "Carry Forwarded"
-        ? entry.carryMonth
-        : null,
-});
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (

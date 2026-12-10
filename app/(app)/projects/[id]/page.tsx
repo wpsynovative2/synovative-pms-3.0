@@ -284,7 +284,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const forReview = underReview.filter((t) => isMyReviewQueue(user, t, project));
   const scopedTasks =
     taskScope === "review" ? forReview : taskScope === "under-review" ? underReview : tasks;
-  const filteredTasks = applyTaskFilters(scopedTasks, filters, db.projects);
+  const filteredTasks = applyTaskFilters(scopedTasks, filters, db);
 
   return (
     <div className="flex flex-col gap-5">

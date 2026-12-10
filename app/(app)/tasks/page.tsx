@@ -96,7 +96,7 @@ export default function TasksPage() {
           ? underReview
           : scoped;
 
-  const filtered = applyTaskFilters(base, filters, db.projects);
+  const filtered = applyTaskFilters(base, filters, db);
   const today = todayISO();
   const mayCreateIndividual = canManageIndividualTasks(user);
 

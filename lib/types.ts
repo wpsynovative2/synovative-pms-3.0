@@ -1000,6 +1000,18 @@ export function contentProgress(task: Task, entries: ContentEntry[]): ContentPro
   };
 }
 
+/**
+ * The pieces allotted onto a task (0025): its static design, or for a Static
+ * to Motion piece the reel editing (0022). A task takes one piece (0048);
+ * tasks that held several before then keep them.
+ */
+export const allottedContent = (taskId: string, entries: ContentEntry[]) =>
+  entries.filter(
+    (e) =>
+      e.taskId !== taskId &&
+      (e.allottedTaskId === taskId || e.motionAllottedTaskId === taskId),
+  );
+
 /** One CB type's share of content pieces, counted as `contentProgress` counts. */
 export interface ContentTypeCount {
   type: ContentType;

@@ -10,6 +10,7 @@ import { useStore } from "@/lib/store";
 import {
   CONTENT_STAGES,
   canMoveContentStage,
+  type ContentEntry,
   type ContentStage,
   type ContentStageFrom,
 } from "@/lib/types";
@@ -27,6 +28,20 @@ export interface StageValue {
   /** Scheduled: the day. Carry Forwarded: the month, first of the month. */
   date: string | null;
 }
+
+/**
+ * A piece's stage and the date that goes with it, as the picker reads them. A
+ * scheduled piece's day is its delivery date (0046).
+ */
+export const stageValueOf = (entry: ContentEntry): StageValue => ({
+  stage: entry.stage,
+  date:
+    entry.stage === "Scheduled"
+      ? (entry.deliveryDate ?? entry.scheduledOn)
+      : entry.stage === "Carry Forwarded"
+        ? entry.carryMonth
+        : null,
+});
 
 /** "Scheduled · 12 Oct 2026", "Carry Forwarded → December 2026". */
 export function stageDetail(v: StageValue): string {
