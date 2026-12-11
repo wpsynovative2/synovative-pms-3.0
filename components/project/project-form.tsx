@@ -41,6 +41,7 @@ import {
   workingDaysBetween,
 } from "@/lib/calendar";
 import { projectedAfter } from "@/lib/dependencies";
+import { getDefaultEstimate, newTaskEstimate } from "@/lib/estimates";
 import {
   CONTENT_WRITER_DEPARTMENT,
   DEFAULT_PROJECT_COLOR,
@@ -73,6 +74,9 @@ import type {
   User,
 } from "@/lib/types";
 
+/** A new row's estimate: the default for a task with no piece of content yet (0031). */
+const blankEstimate = (kind: TaskKind) => getDefaultEstimate({ kind }) ?? WORKDAY_HOURS / 2;
+
 /**
  * A task typed straight into the create-project form. For a repeating project
  * these are what every occurrence copies, so it matters that they can be set up
@@ -92,6 +96,11 @@ interface TaskDraft {
   cameraAngles?: string;
   priority: Priority;
   estimatedHours: number;
+  /**
+   * Carried from a copied task (0031). Left out, an estimate at the default is
+   * the database's to keep up and anything else counts as set by hand.
+   */
+  estimateIsManual?: boolean;
   startDate: string;
   dueDate: string;
   /*
@@ -185,7 +194,9 @@ function copiedTaskDrafts(
     threeDCategories: t.threeDCategories ?? [],
     threeDSoftware: t.threeDSoftware ?? [],
     priority: t.priority,
-    estimatedHours: t.estimatedHours,
+    // The copy has no piece of content yet: an estimate set by hand comes along,
+    // an automatic one starts again at the default (0031).
+    ...newTaskEstimate(t.kind, t.estimatedHours, t.estimateIsManual ?? false),
     startDate: t.startDate,
     dueDate: t.dueDate,
     kind: t.kind,
@@ -223,6 +234,7 @@ const toTaskInput = (
   cameraAngles: "",
   priority: d.priority,
   estimatedHours: d.estimatedHours,
+  estimateIsManual: d.estimateIsManual,
   startDate: link?.startDate ?? d.startDate,
   dueDate: link?.dueDate ?? d.dueDate,
   tags,
@@ -420,7 +432,7 @@ function ProjectForm({
         department: kind === "content" ? CONTENT_WRITER_DEPARTMENT : "",
         assigneeId: "",
         priority: form.priority,
-        estimatedHours: WORKDAY_HOURS / 2,
+        estimatedHours: blankEstimate(kind),
         startDate: form.startDate,
         dueDate: form.deadline,
         kind,
@@ -1409,7 +1421,8 @@ function ProjectForm({
                             valueHours={d.estimatedHours}
                             onChange={(h: number | null) =>
                               setTemplateDraft(d.key, {
-                                estimatedHours: h ?? WORKDAY_HOURS / 2,
+                                estimatedHours: h ?? blankEstimate(d.kind),
+                                estimateIsManual: undefined,
                               })
                             }
                           />
@@ -1618,7 +1631,10 @@ function ProjectForm({
                       <DurationField
                         valueHours={d.estimatedHours}
                         onChange={(h: number | null) =>
-                          setDraft(d.key, { estimatedHours: h ?? WORKDAY_HOURS / 2 })
+                          setDraft(d.key, {
+                            estimatedHours: h ?? blankEstimate(d.kind),
+                            estimateIsManual: undefined,
+                          })
                         }
                       />
                     </div>

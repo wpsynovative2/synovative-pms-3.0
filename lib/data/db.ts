@@ -596,6 +596,7 @@ function buildTasks(
       startDate: dateOnly(r.start_date),
       dueDate: dateOnly(r.due_date),
       estimatedHours: num(r.estimated_hours),
+      estimateIsManual: r.estimate_is_manual === true,
       tags: (r.tags as string[]) ?? [],
       createdBy: str(r.created_by),
       createdAt: str(r.created_at),
@@ -1573,6 +1574,7 @@ export function taskRow(
     | "startDate"
     | "dueDate"
     | "estimatedHours"
+    | "estimateIsManual"
     | "tags"
     | "kind"
     | "contentCount"
@@ -1643,6 +1645,8 @@ export function taskRow(
     start_date: t.startDate,
     due_date: t.dueDate,
     estimated_hours: t.estimatedHours,
+    // Left out, the database keeps the estimate at its default (0031).
+    ...(t.estimateIsManual ? { estimate_is_manual: true } : {}),
     tags: t.tags,
   };
 }
@@ -1689,6 +1693,7 @@ export const TASK_COLUMNS: Record<string, string> = {
   startDate: "start_date",
   dueDate: "due_date",
   estimatedHours: "estimated_hours",
+  estimateIsManual: "estimate_is_manual",
   tags: "tags",
   contentCount: "content_count",
   contentTypes: "content_types",

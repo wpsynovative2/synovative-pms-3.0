@@ -83,6 +83,7 @@ const FIELDS: Record<ChangeEntityType, FieldMap> = {
     assignee_id: ["Assigned to", "user"],
     due_date: ["Due date", "date"],
     estimated_hours: ["Estimate", "hours"],
+    estimate_is_manual: ["Estimate set by hand", "bool"],
     tags: ["Tags", "list"],
     kind: ["Task type", "text"],
     content_count: ["Pieces", "text"],

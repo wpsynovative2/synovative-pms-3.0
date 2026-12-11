@@ -48,6 +48,7 @@ import {
 import { MultiSelect, SearchSelect } from "@/components/ui/selects";
 import { RichTextEditor, isRichTextEmpty } from "@/components/ui/rich-text";
 import { addDays, addWorkingDays, formatDate, todayISO } from "@/lib/calendar";
+import { getDefaultEstimate } from "@/lib/estimates";
 import {
   CONTENT_WRITER_DEPARTMENT,
   DEFAULT_PROJECT_COLOR,
@@ -763,6 +764,9 @@ function Fact({
 
 type ConvertTab = "project" | "tasks";
 
+/** A new row's estimate: the default for a task with no piece of content yet (0031). */
+const blankEstimate = (kind: TaskKind) => getDefaultEstimate({ kind }) ?? WORKDAY_HOURS / 2;
+
 /** A task typed in while converting, before the project exists to hang it on. */
 interface TaskDraft {
   key: string;
@@ -968,7 +972,7 @@ function ConvertModal({
         department: kind === "content" ? CONTENT_WRITER_DEPARTMENT : "",
         assigneeId: "",
         priority,
-        estimatedHours: WORKDAY_HOURS / 2,
+        estimatedHours: blankEstimate(kind),
         startDate,
         dueDate: deadline,
         kind,
@@ -1477,7 +1481,7 @@ function ConvertModal({
                       <DurationField
                         valueHours={d.estimatedHours}
                         onChange={(h: number | null) =>
-                          setDraft(d.key, { estimatedHours: h ?? WORKDAY_HOURS / 2 })
+                          setDraft(d.key, { estimatedHours: h ?? blankEstimate(d.kind) })
                         }
                       />
                     </div>

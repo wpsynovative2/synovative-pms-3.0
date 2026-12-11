@@ -9,6 +9,8 @@
     "lint": "eslint",
     "create-admin": "node --env-file=.env.local scripts/create-admin.mjs",
     "google-auth": "node --env-file=.env.local scripts/google-auth.mjs",
+    "backfill-estimates": "node --env-file=.env.local scripts/backfill-estimates.mjs",
+    "test": "node --test --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \"lib/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

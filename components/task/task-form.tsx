@@ -13,7 +13,7 @@ import { ThreeDNotesFields } from "@/components/three-d/notes";
 import { RenderPicker, type RenderPick } from "@/components/three-d/render-picker";
 import { ThreeDThumbnailField } from "@/components/three-d/thumbnail";
 import { DatePicker, dateUnavailableReason } from "@/components/ui/date-picker";
-import { DurationField } from "@/components/ui/duration-field";
+import { DurationField, formatEstimate } from "@/components/ui/duration-field";
 import { IconWarning } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
 import { Button, Field, Input, Select, Switch, cx } from "@/components/ui/primitives";
@@ -30,6 +30,7 @@ import {
   pendingFrom,
   workingDaysOn,
 } from "@/lib/dependencies";
+import { getDefaultEstimate, sameEstimate, taskPoc } from "@/lib/estimates";
 import { fileLabel } from "@/lib/files";
 import {
   CAM_SHOTS_CATEGORY,
@@ -103,6 +104,8 @@ export function TaskFormModal(props: React.ComponentProps<typeof TaskForm>) {
   // first: saving without them would put the pieces back to what was planned.
   const source = props.task ?? props.copyOf;
   if (source?.kind === "content" && !scopesReady(["content"])) return null;
+  // A task's default estimate follows the piece of content allotted to it (0031).
+  if (props.task && !scopesReady(["content"])) return null;
   return <TaskForm {...props} />;
 }
 
@@ -235,6 +238,19 @@ function TaskForm({
         ? copyOf.dueDate
         : workingDaysOn(copyStart, workingDaysBetween(copyOf.startDate, copyOf.dueDate, calendar), calendar)
       : firstStart);
+  /*
+   * Until a person sets it, a standard task's estimate is the default for its
+   * piece of content (0031). Nothing is allotted to a task before it exists, so
+   * a new one starts at the no-piece default; a copy keeps one set by hand.
+   */
+  const newDefault = getDefaultEstimate({ kind: source?.kind ?? defaultKind, poc: null });
+  const firstEstimate = task
+    ? String(task.estimatedHours)
+    : copyOf && (copyOf.estimateIsManual || newDefault === null)
+      ? String(copyOf.estimatedHours)
+      : newDefault === null
+        ? ""
+        : String(newDefault);
 
   const [form, setForm] = useState<FormState>({
     title: task?.title ?? (copyOf ? `${copyOf.title} (copy)` : (defaultTitle ?? "")),
@@ -245,7 +261,7 @@ function TaskForm({
     priority: source?.priority ?? "Medium",
     startDate: firstStart,
     dueDate: firstDue,
-    estimatedHours: source ? String(source.estimatedHours) : "",
+    estimatedHours: firstEstimate,
     tags: source?.tags ?? [],
     companyId: source?.companyId ?? "",
     propertyId: source?.propertyId ?? "",
@@ -319,6 +335,24 @@ function TaskForm({
   const [repeat, setRepeat] = useState<RecurrenceRule | null>(task?.recurrence?.rule ?? null);
   const [touched, setTouched] = useState(false);
 
+  // Whether a person set the estimate, and whether it was touched here (0031).
+  const [estimateManual, setEstimateManual] = useState(source?.estimateIsManual ?? false);
+  const [estimateEdited, setEstimateEdited] = useState(false);
+  // Bumped to re-seed the duration field when the form sets the estimate itself.
+  const [estimateSeed, setEstimateSeed] = useState(0);
+  // The piece of content allotted to the task. Only an existing task can have one.
+  const poc = task ? taskPoc(task.id, db.contentEntries) : undefined;
+  const defaultEstimate = getDefaultEstimate({
+    kind: isContent ? "content" : "standard",
+    poc: poc ?? null,
+  });
+  const atDefaultEstimate =
+    defaultEstimate !== null &&
+    form.estimatedHours !== "" &&
+    sameEstimate(Number(form.estimatedHours), defaultEstimate);
+  const isManualEstimate = (h: number | null) =>
+    defaultEstimate !== null && h !== null && !sameEstimate(h, defaultEstimate);
+
   // Individual tasks repeat on their own (project tasks repeat with their
   // project); only the series source carries the rule.
   const mayRepeat =
@@ -330,6 +364,15 @@ function TaskForm({
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
+
+  /** Puts the estimate back to the default, which the database then keeps up. */
+  const restoreDefaultEstimate = () => {
+    if (defaultEstimate === null) return;
+    set("estimatedHours", String(defaultEstimate));
+    setEstimateManual(false);
+    setEstimateEdited(true);
+    setEstimateSeed((n) => n + 1);
+  };
 
   // Someone who may not see clients gets company and property only; a client
   // already on the task stays there, unseen.
@@ -584,6 +627,10 @@ function TaskForm({
       estimatedHours: String(t.estimatedHours),
       tags: t.tags,
     }));
+    // The template's estimate is someone's choice, unless it is the default.
+    setEstimateManual(isManualEstimate(t.estimatedHours));
+    setEstimateEdited(true);
+    setEstimateSeed((n) => n + 1);
   };
 
   const camFramesHint = short
@@ -614,6 +661,10 @@ function TaskForm({
       startDate: planned?.startDate ?? form.startDate,
       dueDate: planned?.dueDate ?? form.dueDate,
       estimatedHours: hours,
+      // A new task says whether a person set its estimate. An edit says so only
+      // when it was touched here, so an untouched one keeps following its piece
+      // of content (0031).
+      ...(!task || estimateEdited ? { estimateIsManual: !isContent && estimateManual } : {}),
       tags: form.tags,
       kind: isContent ? ("content" as const) : ("standard" as const),
       contentCount: isContent ? pieces : 0,
@@ -754,6 +805,13 @@ function TaskForm({
                 onChange={(e) => {
                   const next = e.target.value as TaskKind;
                   setKind(next);
+                  // An estimate nobody has touched follows the kind: a standard
+                  // task starts at its default, a content task has none (0031).
+                  if (!estimateEdited) {
+                    const fallback = getDefaultEstimate({ kind: next, poc: null });
+                    set("estimatedHours", fallback === null ? "" : String(fallback));
+                    setEstimateSeed((n) => n + 1);
+                  }
                   // Content is written by the writers' desk, so that is the
                   // department a content task starts in. Still changeable.
                   if (next === "content" && form.department !== CONTENT_WRITER_DEPARTMENT) {
@@ -1278,14 +1336,41 @@ function TaskForm({
           <Field
             label="Estimated effort"
             required
-            hint={`A day counts as ${WORKDAY_HOURS}h, a week as ${WORKDAY_HOURS * 5}h.`}
+            hint={
+              <>
+                A day counts as {WORKDAY_HOURS}h, a week as {WORKDAY_HOURS * 5}h.
+                {defaultEstimate !== null ? (
+                  <>
+                    {" "}
+                    Default {formatEstimate(defaultEstimate)} —{" "}
+                    {poc ? `${poc.type} piece` : "no piece of content allotted"}.
+                    {estimateManual ? " Set by hand." : null}
+                    {estimateManual || !atDefaultEstimate ? (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          onClick={restoreDefaultEstimate}
+                          className="text-brand-ink hover:underline"
+                        >
+                          Use default
+                        </button>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            }
             error={touched ? errors.estimatedHours : undefined}
           >
             <DurationField
+              key={estimateSeed}
               valueHours={form.estimatedHours ? Number(form.estimatedHours) : null}
-              onChange={(h: number | null) =>
-                set("estimatedHours", h === null ? "" : String(h))
-              }
+              onChange={(h: number | null) => {
+                set("estimatedHours", h === null ? "" : String(h));
+                setEstimateManual(isManualEstimate(h));
+                setEstimateEdited(true);
+              }}
             />
           </Field>
         </div>

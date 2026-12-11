@@ -5,6 +5,7 @@ import { todayISO } from "./calendar";
 import { followTaskCompletion } from "./completion";
 import { markWaiting } from "./dependencies";
 import { ENV_FILE_VERSIONS, countEnvVariables, envByteLength } from "./env-files";
+import { followPocEstimates, newTaskEstimate } from "./estimates";
 import { datesParam, restampGroups, type FreedTaskDates } from "./files";
 import { splitBlueprints } from "./recurrence";
 import { groupCodes, taskCodeIn } from "./task-groups";
@@ -696,6 +697,7 @@ export type NewProjectTaskInput = Pick<
       | "threeDSoftware"
       | "shotsBrief"
       | "cameraAngles"
+      | "estimateIsManual"
     >
   > & {
     /**
@@ -1154,6 +1156,8 @@ function projectTaskRows(project: Project, tasks: NewProjectTaskInput[]): Task[]
       contentCount: input.kind === "content" ? (input.contentCount ?? 0) : 0,
       contentTypes: input.kind === "content" ? (input.contentTypes ?? []) : [],
       contentPlacements: input.kind === "content" ? (input.contentPlacements ?? []) : [],
+      // A row left at the default estimate is the database's to keep up (0031).
+      ...newTaskEstimate(input.kind, input.estimatedHours, input.estimateIsManual),
       dependsOnTaskIds: dependsOnTaskId ? [dependsOnTaskId] : [],
       durationDays: dependsOnTaskId ? (input.durationDays ?? 0) : null,
       id: ids[i],
@@ -1358,6 +1362,8 @@ const actions = {
       contentCount: 0,
       contentTypes: [],
       ...input,
+      // Shown as the database will save it: left at the default, it is kept there (0031).
+      ...newTaskEstimate(input.kind, input.estimatedHours, input.estimateIsManual),
       groupNumber,
       shortNumber,
       code: groupCode
@@ -2354,6 +2360,12 @@ function reopenContentDesign(db: Database, taskId: string): Database | null {
 /** Whether a task has content pieces allotted to it, whose stage an approval may move. */
 const designsContent = (db: Database, taskId: string) =>
   db.contentEntries.some((e) => e.allottedTaskId === taskId || e.motionAllottedTaskId === taskId);
+
+/** The tasks a piece is allotted to, design and reel, whose estimates follow it (0031). */
+function pieceHolders(entries: ContentEntry[], id: string): string[] {
+  const e = entries.find((x) => x.id === id);
+  return e ? [e.allottedTaskId, e.motionAllottedTaskId].filter((t): t is string => !!t) : [];
+}
 
 function withSlots(scopes: Scope[], content: boolean): Scope[] {
   return content ? [...scopes, "content"] : scopes;
@@ -3703,23 +3715,30 @@ const crmActions = {
   },
 
   updateContentEntry(id: string, patch: Partial<ContentInput>) {
+    // A new type moves the default estimate of the tasks the piece is allotted to (0031).
+    const holders = "type" in patch ? pieceHolders(state.db.contentEntries, id) : [];
     void commit(
-      ["content", "notifications"],
-      (db) => ({
-        ...db,
+      holders.length ? ["content", "tasks", "notifications"] : ["content", "notifications"],
+      (db) => {
         // A new type can settle a two-part piece's design (0028).
-        contentEntries: db.contentEntries.map((x) =>
+        const contentEntries = db.contentEntries.map((x) =>
           x.id === id ? settleDesign(stampJourney(x, { ...x, ...patch }, me()), db.tasks) : x,
-        ),
-      }),
+        );
+        return { ...db, contentEntries, tasks: followPocEstimates(db.tasks, contentEntries, holders) };
+      },
       (c) => run(c.from("content_bank").update(patchColumns(patch, CONTENT_COLUMNS)).eq("id", id)),
     );
   },
 
   deleteContentEntry(id: string) {
+    // Its tasks lose their piece of content, and with it their estimate (0031).
+    const holders = pieceHolders(state.db.contentEntries, id);
     void commit(
-      ["content"],
-      (db) => ({ ...db, contentEntries: db.contentEntries.filter((x) => x.id !== id) }),
+      holders.length ? ["content", "tasks"] : ["content"],
+      (db) => {
+        const contentEntries = db.contentEntries.filter((x) => x.id !== id);
+        return { ...db, contentEntries, tasks: followPocEstimates(db.tasks, contentEntries, holders) };
+      },
       (c) => run(c.from("content_bank").delete().eq("id", id)),
     );
   },
@@ -3784,6 +3803,7 @@ const crmActions = {
             contentCount: 0,
             contentTypes: [],
             ...a.newTask,
+            ...newTaskEstimate("standard", a.newTask.estimatedHours, a.newTask.estimateIsManual),
             recurrence: null,
             id: newId(),
             createdBy: me(),
@@ -3804,28 +3824,37 @@ const crmActions = {
       : null;
     const created = [task, reelTask].filter((t): t is Task => !!t);
 
+    // Tasks always reload: the ones the piece leaves and reaches take their new
+    // default estimate (0031).
     void commit(
-      created.length ? ["content", "tasks", "notifications"] : ["content", "notifications"],
+      ["content", "tasks", "notifications"],
       (db) => {
         const tasks = [...db.tasks, ...created];
+        const before = db.contentEntries.find((e) => e.id === entryId);
+        // Allotted to a task already approved: its design is done (0028).
+        const contentEntries = db.contentEntries.map((e) =>
+          e.id === entryId
+            ? settleDesign(
+                stampJourney(e, {
+                  ...e,
+                  allottedTo: userId,
+                  allottedTaskId: taskId,
+                  motionAllottedTo: reelUserId,
+                  motionAllottedTaskId: reelTaskId,
+                }),
+                tasks,
+              )
+            : e,
+        );
         return {
           ...db,
-          tasks,
-          // Allotted to a task already approved: its design is done (0028).
-          contentEntries: db.contentEntries.map((e) =>
-            e.id === entryId
-              ? settleDesign(
-                  stampJourney(e, {
-                    ...e,
-                    allottedTo: userId,
-                    allottedTaskId: taskId,
-                    motionAllottedTo: reelUserId,
-                    motionAllottedTaskId: reelTaskId,
-                  }),
-                  tasks,
-                )
-              : e,
-          ),
+          tasks: followPocEstimates(tasks, contentEntries, [
+            before?.allottedTaskId,
+            before?.motionAllottedTaskId,
+            taskId,
+            reelTaskId,
+          ]),
+          contentEntries,
         };
       },
       async (c) => {

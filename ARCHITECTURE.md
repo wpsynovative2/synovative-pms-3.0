@@ -110,6 +110,7 @@ lib/
 supabase/migrations/    numbered, run in order — the real schema and security
 supabase/archive/       earlier step-by-step migrations the baseline replaces (3 chains)
 scripts/create-admin.mjs
+scripts/backfill-estimates.mjs  one-off: default estimates for existing tasks (0031)
 proxy.ts                session refresh + routing (Next 16 "middleware")
 ```
 
@@ -448,6 +449,21 @@ in `0028`. Since `0013` every piece has a *Content for month*
 to the **Content Bank** only, with a link to each piece, and not before every
 slot has a stage (extras exempt).
 
+**Default estimates (`0031`).** A standard task's estimate follows its *piece
+of content* (POC) — the Content Bank piece allotted to it, as design or reel —
+until a person sets one: 1 hour with no piece, otherwise by the piece's CB type
+(Static Design, Site Branding, Festival Static 20 min; Reel Editing 90 min;
+Static to Motion, Festival STM and anything else 45 min). Content tasks have no
+default. The table is `CB_TYPE_ESTIMATES` in [`lib/estimates.ts`](lib/estimates.ts)
+and `cb_type_estimate_minutes()` in SQL — change both. The database is the
+source of truth: a new task not marked `estimate_is_manual` takes the default,
+allotting, moving, re-typing or deleting a piece re-works it, and an estimate
+changed to anything but the default becomes manual. The forms pre-fill the
+default; the task form shows it and offers *Use default*. A new task holds no
+piece yet, so it starts at 1 hour, and the allot dialog's new task at the
+piece's default. Estimates keep two decimals: 20 minutes is stored as 0.33 and
+shown as 20 minutes.
+
 **Content Bank.** Written by Content Writers and Social Media Marketing,
 against a project they hold a task on. The library page groups entries under
 their project. Writers do **not** allot: since `0025` allotting is for global
@@ -507,6 +523,7 @@ Since the current baseline:
 | `0028_content_design_already_approved.sql` | Approval moving a piece to Design Completed (0037) now holds from the content side too. `content_design_approved(type, task, reel task)` is the rule in one place (static task approved, and the reel task for Static to Motion / Festival STM); `complete_content_design()` asks it, unchanged in effect. `settle_content_design()` / `content_bank_settle_design`: a piece that becomes Ready To Design, or whose allotment or type changes while it is, goes straight on to Design Completed when its design is already approved, under the `pms.design_by_approval` flag (0040), so the writer need not be ops. The trigger must sort after `content_bank_log_change` so the move folds into the writer's change log entry. Pieces already stuck are moved on (logged as System). Taking the approval back still reopens (0045). Mirrors `isDesignApproved` / `settleDesign` in lib/types.ts and the status confirmation in `ContentStageControl` |
 | `0029_website_enquiry_sheet.sql` | `websites.enquiry_sheet_url`: the Google Sheet a site's enquiry forms deliver to, asked by the website form (optional; only a `docs.google.com/spreadsheets/d/…` link, `isGoogleSheetUrl`) and linked from the drawer. Readable by whoever sees the site; the database checks only for blank or an https address. The browser names the column only when it carries something (insert) or changes (edit), so the app runs before this does. Mirrors `Website.enquirySheetUrl` |
 | `0030_website_env_files.sql` | A website's environment file (.env / .env.local), encrypted with **Supabase Vault**. `website_env_files` lists each uploaded version (name in the project, size, variable count, note, uploader); the contents are a `vault.secrets` row (`secret_id`, not granted). Uploads go through `save_website_env_file()` (a new version each time, the five newest kept per site), reads through `reveal_website_env_file(id, 'view' \| 'download')`, logged in `website_env_reveals` (read by Super Admin / Admin). A version deleted by hand, pruned, or with its site takes its secret with it (`drop_website_env_secret`). All `can_see_website_passwords()`. Ends by storing, decrypting and deleting a test secret, so a project without Vault fails the migration rather than the first upload. Without it the loader reads no files (`loadEnvFileRows`) and an upload names the migration. Mirrors `WebsiteEnvFile`, lib/env-files.ts and `EnvFiles` on the Websites page; downloads are named `<site-slug>.env.local` because browsers strip a leading dot |
+| `0031_task_default_estimates.sql` | Default estimates (§7). `tasks.estimate_is_manual`; `apply_task_estimate` / `tasks_default_estimate` give a new standard task the default unless marked manual, and mark an estimate changed on the row as manual unless changed to the default; `follow_piece_estimates` / `content_bank_follow_estimates` re-work the default of each non-manual task a piece is allotted to, moved from, re-typed on or deleted from, under the transaction-local `pms.auto_estimate` flag. The rule is `cb_type_estimate_minutes` / `default_estimate_hours`; `task_poc_type` finds the piece. `make_project_occurrence` / `make_task_occurrence` re-made to copy the mark. `backfill_task_estimates(dry_run, include_approved)`, service role only, applies the rule to existing tasks in one transaction (`npm run backfill-estimates`). Run before deploying the app. Mirrors `lib/estimates.ts`, `TaskFormModal`, `AllotDialog` |
 | `0010_invoice_follow_up_notification.sql` | `notification_type` gains `invoice_follow_up` (own file: run before 0011) |
 | `0011_invoice_follow_ups.sql` | Payment follow-ups: `invoice_calls` (each call: date, who picked up, outcome from a fixed list, notes, any promised date and amount) and `invoices.next_call_on` / `_note` / `_by`, at most one next call per invoice. Logging a call sets or clears the next one in the same commit (`logInvoiceCalls`, which logs one call on each of several invoices of a company at once); the Zoho upsert never names these columns, so a refetch keeps them. Written by `can_manage_invoices()`; a call is deleted by whoever logged it or a Super Admin. `notify_invoice_follow_ups()` at 09:30 IST sends each caller one notification of their calls due and missed, leaving out settled invoices (no balance, paid, void). Mirrors `canLogInvoiceCalls` / `canDeleteInvoiceCall` and `isSettled` in components/invoice/follow-ups.tsx |
 
@@ -733,7 +750,9 @@ npm run dev         # Turbopack dev server
 npm run build       # production build — run this before calling work done
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint (react-hooks rules are enforced, see below)
+npm test            # unit tests: node:test over lib/**/*.test.ts, no dependencies
 npm run create-admin -- --email you@x.in --name "You" --password "..."
+npm run backfill-estimates -- --dry-run   # one-off, after 0031: see the script
 ```
 
 Traps worth naming:

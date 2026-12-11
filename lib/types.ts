@@ -274,6 +274,11 @@ export interface Task {
   startDate: string;
   dueDate: string;
   estimatedHours: number;
+  /**
+   * A person set the estimate (0031). Otherwise the database keeps it at the
+   * default for the task's piece of content (lib/estimates.ts).
+   */
+  estimateIsManual?: boolean;
   tags: string[];
   kind: TaskKind;
   /**

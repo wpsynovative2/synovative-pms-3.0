@@ -29,6 +29,12 @@ function describe(hours: number | null): { amount: string; unit: Unit } {
   }
   for (const unit of ORDER) {
     const value = hours / UNITS[unit].hours;
+    if (unit === "minutes" && value >= 1) {
+      // Hours are stored to the hundredth, so 20 minutes comes back as 0.33 h
+      // (19.8 min). Within that rounding, it reads as the whole minute it was.
+      const whole = Math.round(value);
+      if (Math.abs(value - whole) < 0.3) return { amount: String(whole), unit };
+    }
     if (value >= 1 && Math.abs(value - Math.round(value * 100) / 100) < 1e-9) {
       return { amount: String(Math.round(value * 100) / 100), unit };
     }

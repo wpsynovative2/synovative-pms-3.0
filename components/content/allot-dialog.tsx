@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { DatePicker, dateUnavailableReason } from "@/components/ui/date-picker";
-import { DurationField } from "@/components/ui/duration-field";
+import { DurationField, formatEstimate } from "@/components/ui/duration-field";
 import { IconPlus, IconTasks } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
 import { Avatar, Badge, Button, Field, Input, Select, cx } from "@/components/ui/primitives";
 import { SearchSelect } from "@/components/ui/selects";
 import { addWorkingDays, formatDate, nextWorkingDay, todayISO } from "@/lib/calendar";
+import { getDefaultEstimate, sameEstimate } from "@/lib/estimates";
 import {
   CONTENT_WRITER_DEPARTMENT,
   PRIORITIES,
@@ -67,6 +68,8 @@ interface NewTaskDraft {
   startDate: string;
   dueDate: string;
   estimatedHours: number;
+  /** Changed from the piece's default here (0031); otherwise it keeps following the piece. */
+  estimateIsManual: boolean;
 }
 
 /** One person-and-task choice: the whole allotment, or one part of an STM one. */
@@ -125,6 +128,7 @@ export function AllotDialog({
             startDate: part.draft.startDate,
             dueDate: part.draft.dueDate,
             estimatedHours: part.draft.estimatedHours,
+            estimateIsManual: part.draft.estimateIsManual,
             tags: [],
           },
         }
@@ -547,10 +551,18 @@ function PartPicker({
               />
             </Field>
           </div>
-          <Field label="Estimated time">
+          <Field
+            label="Estimated time"
+            hint={`Default for a ${entry.type} piece: ${formatEstimate(pieceEstimate(entry))}.`}
+          >
             <DurationField
               valueHours={draft.estimatedHours}
-              onChange={(h) => setDraft({ estimatedHours: h ?? 0 })}
+              onChange={(h) =>
+                setDraft({
+                  estimatedHours: h ?? 0,
+                  estimateIsManual: h !== null && !sameEstimate(h, pieceEstimate(entry)),
+                })
+              }
             />
           </Field>
         </div>
@@ -662,6 +674,12 @@ function blankTask(
       userDepartments?.find((d) => departments.includes(d)) ?? userDepartments?.[0] ?? "",
     priority: "Medium",
     ...blankDates(project, calendar, kind === "reel" ? staticDue : null),
-    estimatedHours: WORKDAY_HOURS / 2,
+    // The task will hold this piece, so it starts at the piece's default (0031).
+    estimatedHours: pieceEstimate(entry),
+    estimateIsManual: false,
   };
 }
+
+/** The default estimate of a task holding this piece, design or reel (0031). */
+const pieceEstimate = (entry: ContentEntry) =>
+  getDefaultEstimate({ kind: "standard", poc: entry }) ?? WORKDAY_HOURS / 2;
