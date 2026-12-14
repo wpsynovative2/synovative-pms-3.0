@@ -1288,9 +1288,20 @@ function namesInUse(standard: readonly string[], used: readonly string[]): strin
 export const websiteBuildOptions = (sites: readonly Pick<Website, "builtWith">[]) =>
   namesInUse(WEBSITE_BUILDS, sites.map((s) => s.builtWith));
 
-/** Every hosting plan already on a site; there is no standard list. */
-export const websiteHostingOptions = (sites: readonly Pick<Website, "hostingPlan">[]) =>
-  namesInUse([], sites.map((s) => s.hostingPlan));
+/** The hosting plan of a site on the client's own hosting, which Synovative does not hold. */
+export const CLIENT_OWNS_HOSTING = "Client owns";
+
+/**
+ * The only hosting plans a site can be put on (0032): Synovative's four
+ * accounts, or the client's own. Nothing else can be typed.
+ */
+export const WEBSITE_HOSTING_PLANS: readonly string[] = [
+  "Synovative web hosting 1",
+  "Synovative web hosting 2",
+  "Vercel claude.synovative",
+  "Vercel wp.synovative2",
+  CLIENT_OWNS_HOSTING,
+];
 
 /** Offered for a client-held domain or hosting; any other can be typed (0026). */
 export const WEBSITE_PROVIDERS = ["GoDaddy", "Hostinger", "BigRock", "Namecheap", "Vercel", "AWS"] as const;
@@ -1341,7 +1352,7 @@ export interface Website {
   clientId: string | null;
   projectId: string | null;
   builtWith: WebsiteBuild;
-  /** "business hosting 1", "client's own hosting", … */
+  /** One of WEBSITE_HOSTING_PLANS; empty when not set. */
   hostingPlan: string;
   /** Whether Synovative holds - and pays for - the domain / the hosting. */
   synovativeDomain: boolean;

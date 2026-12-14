@@ -60,12 +60,13 @@ import { useStore, type WebsiteCredentialInput, type WebsiteInput } from "@/lib/
 import {
   CLIENT_DOMAIN_LOGIN,
   CLIENT_HOSTING_LOGIN,
+  CLIENT_OWNS_HOSTING,
   CREDENTIAL_LABELS,
+  WEBSITE_HOSTING_PLANS,
   WEBSITE_STATUSES,
   isGoogleSheetUrl,
   listedSpelling,
   websiteBuildOptions,
-  websiteHostingOptions,
   websiteProviderOptions,
   type Website,
   type WebsiteBuild,
@@ -442,7 +443,11 @@ function WebsiteRow({
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Badge>{site.builtWith}</Badge>
-            {site.hostingPlan ? <Badge>{site.hostingPlan}</Badge> : null}
+            {site.hostingPlan ? (
+              <Badge>
+                {site.hostingPlan === CLIENT_OWNS_HOSTING ? "Client's hosting" : site.hostingPlan}
+              </Badge>
+            ) : null}
             {site.synovativeDomain ? (
               <Badge className="border-brand-bright/30 bg-brand/15 text-brand-ink">Our domain</Badge>
             ) : null}
@@ -1462,17 +1467,49 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
   });
   const set = <K extends keyof WebsiteInput>(key: K, value: WebsiteInput[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
+  // The plan and "The hosting" say the same thing, so each moves the other:
+  // the client's own hosting is not Synovative's to hold, and any other plan is.
+  const setHostingPlan = (hostingPlan: string) =>
+    setForm((f) => ({
+      ...f,
+      hostingPlan,
+      synovativeHosting: hostingPlan !== CLIENT_OWNS_HOSTING,
+    }));
+  const setHoldsHosting = (synovativeHosting: boolean) =>
+    setForm((f) => ({
+      ...f,
+      synovativeHosting,
+      hostingPlan: !synovativeHosting
+        ? CLIENT_OWNS_HOSTING
+        : f.hostingPlan === CLIENT_OWNS_HOSTING
+          ? ""
+          : f.hostingPlan,
+    }));
 
   const contacts = db.clients.filter((c) => !form.companyId || c.companyId === form.companyId);
   const projects = db.projects.filter((p) => !form.companyId || p.companyId === form.companyId);
   const buildOptions = useMemo(() => websiteBuildOptions(db.websites), [db.websites]);
-  const hostingOptions = useMemo(() => websiteHostingOptions(db.websites), [db.websites]);
   const providerOptions = useMemo(() => websiteProviderOptions(db.websites), [db.websites]);
   const nameMissing = !form.name.trim();
   const buildMissing = !form.builtWith.trim();
   const sheetUrl = form.enquirySheetUrl.trim();
   const sheetInvalid = !!sheetUrl && !isGoogleSheetUrl(sheetUrl);
-  const valid = !nameMissing && !buildMissing && !sheetInvalid;
+  // Whatever the client holds, where it is must be known; for their own
+  // hosting so must its login, from those who may keep one. A saved login's
+  // password is never read here, so it counts as given.
+  const domainFromMissing = !form.synovativeDomain && !form.domainProvider.trim();
+  const hostingFromMissing = !form.synovativeHosting && !form.hostingProvider.trim();
+  const hostingLoginRequired = mayKeepLogins && form.hostingPlan === CLIENT_OWNS_HOSTING;
+  const hostingLoginMissing =
+    hostingLoginRequired &&
+    (!hostingLogin.username.trim() || (!savedHostingLogin && !hostingLogin.password));
+  const valid =
+    !nameMissing &&
+    !buildMissing &&
+    !sheetInvalid &&
+    !domainFromMissing &&
+    !hostingFromMissing &&
+    !hostingLoginMissing;
 
   const save = () => {
     setTouched(true);
@@ -1482,7 +1519,6 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
       name: form.name.trim(),
       url: form.url.trim(),
       builtWith: listedSpelling(buildOptions, form.builtWith),
-      hostingPlan: listedSpelling(hostingOptions, form.hostingPlan),
       // Where it is only means something while the client holds it.
       domainProvider: form.synovativeDomain ? "" : listedSpelling(providerOptions, form.domainProvider),
       hostingProvider: form.synovativeHosting
@@ -1672,14 +1708,20 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
             />
           </Field>
           <Field label="Hosting plan">
-            <PickOrType
-              value={form.hostingPlan}
-              onChange={(v) => set("hostingPlan", v)}
-              options={hostingOptions}
-              emptyLabel="Not set"
-              addLabel="+ Add a hosting plan…"
-              placeholder="e.g. Business Web Hosting 1"
-            />
+            <Select value={form.hostingPlan} onChange={(e) => setHostingPlan(e.target.value)}>
+              {/* Shown while nothing on the list is picked, but not offered: a
+                  site with no plan yet, or one named before 0032 ran. */}
+              {!WEBSITE_HOSTING_PLANS.includes(form.hostingPlan) ? (
+                <option value={form.hostingPlan} disabled hidden>
+                  {form.hostingPlan || "Not set"}
+                </option>
+              ) : null}
+              {WEBSITE_HOSTING_PLANS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </Select>
           </Field>
           <Field label="Status" hint="Off-boarded stops renewal reminders.">
             <Select
@@ -1711,7 +1753,7 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
                 type="checkbox"
                 className="accent-brand-bright"
                 checked={form.synovativeHosting}
-                onChange={(e) => set("synovativeHosting", e.target.checked)}
+                onChange={(e) => setHoldsHosting(e.target.checked)}
               />
               The hosting
             </label>
@@ -1727,6 +1769,7 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
             login={mayKeepLogins ? domainLogin : null}
             onLogin={setDomainLogin}
             loginSaved={!!savedDomainLogin}
+            touched={touched}
           />
         ) : null}
         {!form.synovativeHosting ? (
@@ -1738,6 +1781,8 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
             login={mayKeepLogins ? hostingLogin : null}
             onLogin={setHostingLogin}
             loginSaved={!!savedHostingLogin}
+            loginRequired={hostingLoginRequired}
+            touched={touched}
           />
         ) : null}
 
@@ -1798,8 +1843,9 @@ function WebsiteFormModal({ site, onClose }: { site?: Website; onClose: () => vo
 }
 
 /**
- * Asked for a domain or hosting the client holds: where it is, and - for
- * those who may keep passwords - its login. None of it is required.
+ * Asked for a domain or hosting the client holds: where it is, which is
+ * required, and - for those who may keep passwords - its login, required only
+ * for the client's own hosting.
  */
 function ClientHeldFields({
   what,
@@ -1809,6 +1855,8 @@ function ClientHeldFields({
   login,
   onLogin,
   loginSaved,
+  loginRequired,
+  touched,
 }: {
   what: "Domain" | "Hosting";
   provider: string;
@@ -1819,22 +1867,34 @@ function ClientHeldFields({
   onLogin: React.Dispatch<React.SetStateAction<LoginDraft>>;
   /** A login is saved already, so an empty password keeps it. */
   loginSaved: boolean;
+  loginRequired?: boolean;
+  /** Saving was tried, so what is missing is pointed out. */
+  touched: boolean;
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-3">
-      <Field label={`${what} from`} hint="The client holds it.">
+      <Field
+        label={`${what} from`}
+        required
+        hint="The client holds it."
+        error={touched && !provider.trim() ? "Required: the client holds it." : undefined}
+      >
         <PickOrType
           value={provider}
           onChange={onProvider}
           options={providers}
-          emptyLabel="Not set"
+          emptyLabel="Choose…"
           addLabel="+ Add a provider…"
           placeholder="e.g. GoDaddy"
         />
       </Field>
       {login ? (
         <>
-          <Field label={`${what} login ID`}>
+          <Field
+            label={`${what} login ID`}
+            required={loginRequired}
+            error={touched && loginRequired && !login.username.trim() ? "Required." : undefined}
+          >
             <Input
               value={login.username}
               onChange={(e) => {
@@ -1846,7 +1906,11 @@ function ClientHeldFields({
           </Field>
           <Field
             label={`${what} password`}
+            required={loginRequired}
             hint={loginSaved ? "Leave empty to keep the saved password." : undefined}
+            error={
+              touched && loginRequired && !loginSaved && !login.password ? "Required." : undefined
+            }
           >
             <PasswordInput
               value={login.password}
@@ -1913,7 +1977,7 @@ function PickOrType({
   onChange: (next: string) => void;
   options: string[];
   labelOf?: (option: string) => string;
-  /** Offers an empty choice, for a field that may be left unset. */
+  /** Offers an empty choice, for a field nothing has been picked for yet. */
   emptyLabel?: string;
   addLabel: string;
   placeholder?: string;
