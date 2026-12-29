@@ -3,7 +3,6 @@
 import { useMemo, useRef, useState } from "react";
 import { OnPicPeek, STAGE_DOT } from "@/components/content/content-view";
 import {
-  IconCheck,
   IconChevronLeft,
   IconChevronRight,
   IconClose,
@@ -43,7 +42,8 @@ export function ContentCalendar({
   onOpen: (entryId: string) => void;
   onClose: () => void;
 }) {
-  const { db } = useStore();
+  const { db, currentUser, setContentDeliveryDate } = useStore();
+  const user = currentUser!;
 
   // Only the months some piece is for, oldest first so the arrows read left to right.
   const months = useMemo(
@@ -155,7 +155,15 @@ export function ContentCalendar({
             </span>
             {offGrid.map((e) => (
               <span key={e.id} className="flex items-center gap-1">
-                <PieceChip entry={e} onOpen={() => onOpen(e.id)} />
+                <PieceChip
+                  entry={e}
+                  onOpen={() => onOpen(e.id)}
+                  onRemove={
+                    canSetContentDelivery(user, e, project)
+                      ? () => setContentDeliveryDate(e.id, null)
+                      : undefined
+                  }
+                />
                 <span className="text-[11px] text-ink-faint">{formatDate(e.deliveryDate!)}</span>
               </span>
             ))}
@@ -207,7 +215,7 @@ function DayCell({
   isToday: boolean;
   holiday?: string;
   placed: ContentEntry[];
-  /** The month's pieces, to pick from. */
+  /** The month's pieces; only those not on a day yet can be picked. */
   pieces: ContentEntry[];
   project: Project;
   onOpen: (entryId: string) => void;
@@ -222,15 +230,15 @@ function DayCell({
 
   const date = fromISODate(iso);
   const sunday = date.getDay() === 0;
-  const mayPlaceAny = pieces.some((e) => canSetContentDelivery(user, e, project));
+  // A piece already on a day is scheduled: it is moved by taking it off first.
+  const unplaced = pieces.filter((e) => !e.deliveryDate);
+  const mayPlaceAny = unplaced.some((e) => canSetContentDelivery(user, e, project));
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const options = pieces.filter((e) => {
+  const options = unplaced.filter((e) => {
     const text = `${contentLabel(e)} ${e.type}`.toLowerCase();
     return words.every((w) => text.includes(w));
   });
-  const preview = picking
-    ? pieces.find((e) => e.id === hovered && e.deliveryDate !== iso)
-    : undefined;
+  const preview = picking ? unplaced.find((e) => e.id === hovered) : undefined;
 
   return (
     <div
@@ -254,7 +262,7 @@ function DayCell({
             {holiday}
           </span>
         ) : null}
-        {mayPlaceAny ? (
+        {mayPlaceAny || picking ? (
           <button
             ref={addRef}
             type="button"
@@ -311,7 +319,7 @@ function DayCell({
         <div className="px-1.5 pt-1 pb-2 text-[12px] font-medium text-ink">
           Pieces for {formatDate(iso)}
         </div>
-        {pieces.length > 6 ? (
+        {unplaced.length > 6 ? (
           <SearchInput
             className="mb-2"
             placeholder="Find a piece…"
@@ -322,7 +330,6 @@ function DayCell({
         ) : null}
         <div className="flex flex-col">
           {options.map((e) => {
-            const here = e.deliveryDate === iso;
             const allowed = canSetContentDelivery(user, e, project);
             return (
               <OnPicPeek key={e.id} entry={e} className="flex flex-col">
@@ -330,8 +337,7 @@ function DayCell({
                   type="button"
                   disabled={!allowed}
                   title={allowed ? undefined : "Only its writer and the people planning the work can move it"}
-                  // Picking a piece already on this day takes it off again.
-                  onClick={() => setContentDeliveryDate(e.id, here ? null : iso)}
+                  onClick={() => setContentDeliveryDate(e.id, iso)}
                   onMouseEnter={() => setHovered(allowed ? e.id : null)}
                   onMouseLeave={() => setHovered(null)}
                   onFocus={() => setHovered(allowed ? e.id : null)}
@@ -339,31 +345,21 @@ function DayCell({
                   className={cx(
                     "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors",
                     allowed ? "hover:bg-surface-3" : "cursor-not-allowed opacity-50",
-                    here && "bg-brand/10",
                   )}
                 >
-                  <span
-                    className={cx(
-                      "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                      here ? "border-brand bg-brand text-on-brand" : "border-line",
-                    )}
-                  >
-                    {here ? <IconCheck size={11} /> : null}
-                  </span>
                   <span className={cx("h-2 w-2 shrink-0 rounded-full", STAGE_DOT[e.stage ?? "none"])} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-ink">{contentLabel(e)}</span>
-                    <span className="block truncate text-[10px] text-ink-faint">
-                      {e.type}
-                      {e.deliveryDate && !here ? ` · now on ${formatDate(e.deliveryDate)}` : ""}
-                    </span>
+                    <span className="block truncate text-[10px] text-ink-faint">{e.type}</span>
                   </span>
                 </button>
               </OnPicPeek>
             );
           })}
           {options.length === 0 ? (
-            <div className="px-2 py-3 text-center text-[12px] text-ink-faint">No piece matches</div>
+            <div className="px-2 py-3 text-center text-[12px] text-ink-faint">
+              {unplaced.length ? "No piece matches" : "Every piece is on a day"}
+            </div>
           ) : null}
         </div>
       </Popover>
