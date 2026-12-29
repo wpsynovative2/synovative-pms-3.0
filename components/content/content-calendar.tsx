@@ -51,15 +51,17 @@ export function ContentCalendar({
     [entries],
   );
 
-  // This month when the project has pieces for it, otherwise the latest.
+  // Open on the month, from this one on, with the most pieces (the earlier on a
+  // tie), so a stray extra for December does not hide a January project's work.
+  // With nothing that current, the latest.
   const [picked, setPicked] = useState<string | null>(null);
   const thisMonth = `${todayISO().slice(0, 7)}-01`;
+  const countFor = (m: string) => entries.filter((e) => e.forMonth === m).length;
+  const busiest = months
+    .filter((m) => m >= thisMonth)
+    .sort((a, b) => countFor(b) - countFor(a))[0];
   const month =
-    picked && months.includes(picked)
-      ? picked
-      : months.includes(thisMonth)
-        ? thisMonth
-        : (months[months.length - 1] ?? thisMonth);
+    picked && months.includes(picked) ? picked : (busiest ?? months[months.length - 1] ?? thisMonth);
   const at = months.indexOf(month);
 
   const pieces = useMemo(
@@ -83,6 +85,10 @@ export function ContentCalendar({
   const year = Number(month.slice(0, 4));
   const monthIndex = Number(month.slice(5, 7)) - 1;
   const cells = useMemo(() => monthGrid(year, monthIndex), [year, monthIndex]);
+  // Dated so far from their month that no cell below holds them.
+  const offGrid = pieces
+    .filter((e) => e.deliveryDate && !cells.includes(e.deliveryDate))
+    .sort((a, b) => a.deliveryDate!.localeCompare(b.deliveryDate!));
   const holidays = useMemo(
     () => new Map(db.calendar.holidays.map((h) => [h.date, h.name])),
     [db.calendar.holidays],
@@ -138,6 +144,20 @@ export function ContentCalendar({
             </span>
             {unplaced.map((e) => (
               <PieceChip key={e.id} entry={e} onOpen={() => onOpen(e.id)} />
+            ))}
+          </div>
+        ) : null}
+
+        {offGrid.length ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-medium tracking-wide text-ink-faint uppercase">
+              On a day outside this view
+            </span>
+            {offGrid.map((e) => (
+              <span key={e.id} className="flex items-center gap-1">
+                <PieceChip entry={e} onOpen={() => onOpen(e.id)} />
+                <span className="text-[11px] text-ink-faint">{formatDate(e.deliveryDate!)}</span>
+              </span>
             ))}
           </div>
         ) : null}

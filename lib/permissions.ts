@@ -375,6 +375,9 @@ export function canReviewTask(
   // the only review right the role carries. Seeing their department's other
   // projects does not extend it.
   if (isTeamLeader(u) && task.createdBy === u.id) return true;
+  // The Content Writers' Team Leader also reviews every content task, whoever
+  // raised it, bar their own. Mirrors can_review_task().
+  if (isContentTeamLeader(u) && isContentTask(task) && !isAssignee(u, task)) return true;
   // Individual tasks otherwise belong to Super Admin, Admin or Manager (§12.2).
   if (task.projectId === null) return false;
   return !!project && isProjectLeader(u, project);
@@ -388,7 +391,11 @@ export function canReviewTask(
  */
 export function isMyReviewQueue(u: User, task: Task, project: Project | null): boolean {
   if (!canReviewTask(u, task, project)) return false;
-  return task.createdBy === u.id || (!!project && isProjectLeader(u, project));
+  return (
+    task.createdBy === u.id ||
+    (!!project && isProjectLeader(u, project)) ||
+    (isContentTeamLeader(u) && isContentTask(task))
+  );
 }
 
 /* -------------------------------------------------------------- task view */
